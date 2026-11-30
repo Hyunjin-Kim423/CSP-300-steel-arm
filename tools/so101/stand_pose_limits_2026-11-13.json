@@ -1,0 +1,32 @@
+{
+  "shoulder_pan": {
+    "id": 1,
+    "range_min": 737,
+    "range_max": 3397
+  },
+  "shoulder_lift": {
+    "id": 2,
+    "range_min": 0,
+    "range_max": 4093
+  },
+  "elbow_flex": {
+    "id": 3,
+    "range_min": 3,
+    "range_max": 4086
+  },
+  "wrist_flex": {
+    "id": 4,
+    "range_min": 1,
+    "range_max": 4080
+  },
+  "wrist_roll": {
+    "id": 5,
+    "range_min": 0,
+    "range_max": 4095
+  },
+  "gripper": {
+    "id": 6,
+    "range_min": 2034,
+    "range_max": 3367
+  }
+}

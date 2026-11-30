@@ -11,7 +11,7 @@ DRY RUN BY DEFAULT: nothing is written to the servos unless --execute is given.
   python3 stand_pose.py --execute            # moves the arm (torque on!)
 
 Ctrl+C once: lower to the rest pose now, then torque off.  Ctrl+C twice: torque off immediately (arm may fall).
-Uses arm_pointer.feetech_bus / arm_pointer.mapping from ~/dev_ws/src/arm_pointer (system python, no lerobot/torch).
+Uses arm_pointer.feetech_bus / arm_pointer.mapping (no lerobot/torch).
 """
 import argparse
 import json
@@ -21,28 +21,38 @@ import sys
 import time
 from pathlib import Path
 
+# Always prefer the checkout next to this tool.  A previously sourced ROS
+# install overlay can otherwise import an older arm_pointer build.
+_REPO_ARM_POINTER = Path(__file__).resolve().parents[2] / "ros2_ws/src/arm_pointer"
+if _REPO_ARM_POINTER.exists():
+    sys.path.insert(0, str(_REPO_ARM_POINTER))
+
 try:
     from arm_pointer.feetech_bus import BusError, FeetechBus
     from arm_pointer.mapping import deg_s_to_ticks_per_s, step_toward
 except ImportError:
-    sys.path.insert(0, str(Path.home() / "dev_ws/src/arm_pointer"))
+    repo_arm_pointer = _REPO_ARM_POINTER
+    sys.path.insert(0, str(repo_arm_pointer if repo_arm_pointer.exists()
+                           else Path.home() / "dev_ws/src/arm_pointer"))
     from arm_pointer.feetech_bus import BusError, FeetechBus
     from arm_pointer.mapping import deg_s_to_ticks_per_s, step_toward
 from scservo_sdk import COMM_SUCCESS  # importable once feetech_bus has put scs_sdk on sys.path
 
 JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
 MOVING = ["shoulder_lift", "elbow_flex", "wrist_flex"]
-CALIB_FILE = Path.home() / ".cache/huggingface/lerobot/calibration/robots/so_follower/my_follower_arm.json"
-
-# Hand-read after the recalibration (raw ticks)
-STAND_DEFAULT = {"shoulder_pan": 2007, "shoulder_lift": 2091, "elbow_flex": 1025,
-                 "wrist_flex": 2019, "wrist_roll": 2039, "gripper": 2039}
-REST_REF = {"shoulder_pan": 2002, "shoulder_lift": 956, "elbow_flex": 3072,
-            "wrist_flex": 1151, "wrist_roll": 2038, "gripper": 2039}
-# Expected waypoints from the operator, for the dry-run cross-check (progress -> raw)
-EXPECTED_MID = {0.25: {"shoulder_lift": 1240, "elbow_flex": 2560, "wrist_flex": 1368},
-                0.50: {"shoulder_lift": 1524, "elbow_flex": 2049, "wrist_flex": 1585},
-                0.75: {"shoulder_lift": 1807, "elbow_flex": 1537, "wrist_flex": 1802}}
+# The stand sequence moves only MOVING, but a later IK/pointer planner needs
+# calibrated safe ranges for every controllable axis.
+RANGE_JOINTS = JOINTS
+# This is deliberately separate from CALIB_FILE.  It records only raw motor IDs
+# and travel limits for this script's safety checks, not LeRobot homing offsets.
+# Use it when `lerobot-calibrate` measured valid ranges but failed while writing
+# them back to a servo (and therefore did not update CALIB_FILE).
+RECORDED_LIMITS_FILE = Path(__file__).with_name("stand_pose_limits_2026-11-13.json")
+CALIB_FILE = RECORDED_LIMITS_FILE
+POSE_FILE = Path(__file__).with_name("stand_pose_poses.json")
+# User-captured, collision-free joint travel.  This is deliberately distinct
+# from the servo's electrical min/max in CALIB_FILE: IK should use the former.
+WORKSPACE_FILE = Path(__file__).with_name("arm_workspace_limits.json")
 
 RATE_HZ = 50.0
 REST_TOLERANCE = 150      # ticks
@@ -106,7 +116,10 @@ def check_margin(targets, calib, margin, joints):
     """Stand targets: must be at least `margin` ticks inside [range_min, range_max]."""
     problems = []
     for j in joints:
-        lo, hi = calib[j]["range_min"] + margin, calib[j]["range_max"] - margin
+        # A completed user-captured workspace is already collision-checked at
+        # both ends, so its endpoints must remain usable targets.
+        extra = 0 if calib[j].get("workspace_captured") else margin
+        lo, hi = calib[j]["range_min"] + extra, calib[j]["range_max"] - extra
         if not lo <= targets[j] <= hi:
             problems.append(f"{j}: {targets[j]} outside [{lo}, {hi}] (range {calib[j]['range_min']}..{calib[j]['range_max']}, margin {margin})")
     return problems
@@ -126,10 +139,89 @@ def check_range(targets, calib, joints):
     return problems
 
 
-def check_rest_deviation(current, tolerance=REST_TOLERANCE, reference=REST_REF):
+def check_rest_deviation(current, reference, tolerance=REST_TOLERANCE):
     """Joints whose current raw differs from the measured rest pose by more than `tolerance`."""
     return [(j, current[j], reference[j], current[j] - reference[j])
             for j in JOINTS if abs(current[j] - reference[j]) > tolerance]
+
+
+def load_poses():
+    """Load poses captured from this physical arm.
+
+    The legacy DY values remain only as a last-resort compatibility fallback;
+    a complete recorded pose always takes precedence because raw positions can
+    change after a servo homing/calibration operation.
+    """
+    poses = {}
+    if POSE_FILE.exists():
+        saved = json.loads(POSE_FILE.read_text())
+        for name in ("rest", "stand"):
+            if isinstance(saved.get(name), dict) and all(j in saved[name] for j in JOINTS):
+                poses[name] = {j: float(saved[name][j]) for j in JOINTS}
+    return poses
+
+
+def save_pose(name, pose):
+    """Persist a raw pose atomically. This is read-only with respect to servos."""
+    poses = load_poses()
+    poses[name] = {j: int(round(pose[j])) for j in JOINTS}
+    temporary = POSE_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(poses, indent=2) + "\n")
+    temporary.replace(POSE_FILE)
+    print(f"Recorded {name} pose in {POSE_FILE}: " + ", ".join(f"{j}={poses[name][j]}" for j in JOINTS))
+
+
+def load_workspace_bounds(calib, profile):
+    """Return collision-free bounds for one named arm posture profile.
+
+    A single global box is not safe for a linked arm: ranges usable while
+    folded can self-collide while upright.  Each profile (e.g. ``upright``)
+    has its own independently captured joint endpoints.
+    """
+    bounds = {j: {"range_min": calib[j]["range_min"], "range_max": calib[j]["range_max"],
+                  "workspace_captured": False}
+              for j in JOINTS}
+    if not WORKSPACE_FILE.exists():
+        return bounds
+    saved = json.loads(WORKSPACE_FILE.read_text())
+    samples_by_joint = saved.get("profiles", {}).get(profile, {}).get("samples", {})
+    for joint, samples in samples_by_joint.items():
+        if joint not in bounds or not {"a", "b"} <= samples.keys():
+            continue
+        lo, hi = sorted((int(samples["a"]), int(samples["b"])))
+        hw_lo, hw_hi = calib[joint]["range_min"], calib[joint]["range_max"]
+        if hw_lo <= lo < hi <= hw_hi:
+            bounds[joint] = {"range_min": lo, "range_max": hi, "workspace_captured": True}
+    return bounds
+
+
+def save_workspace_bound(joint, label, raw, calib, profile, anchor):
+    """Save one endpoint for a named, manually verified IK workspace profile."""
+    if joint not in RANGE_JOINTS or label not in {"a", "b"}:
+        raise ValueError(f"--record-bound takes JOINT=A or JOINT=B for {RANGE_JOINTS}")
+    raw = int(round(raw))
+    if not calib[joint]["range_min"] <= raw <= calib[joint]["range_max"]:
+        raise ValueError(f"{joint}={raw} lies outside its measured servo range")
+    saved = json.loads(WORKSPACE_FILE.read_text()) if WORKSPACE_FILE.exists() else {"version": 2, "profiles": {}}
+    # Ignore the preliminary v1 global samples: they were captured before the
+    # pose-dependent workspace model existed and must not constrain IK.
+    if "profiles" not in saved:
+        saved = {"version": 2, "profiles": {}, "legacy_samples": saved.get("samples", {})}
+    profile_data = saved.setdefault("profiles", {}).setdefault(profile, {"samples": {}})
+    samples = profile_data.setdefault("samples", {}).setdefault(joint, {})
+    anchors = profile_data.setdefault("anchors", {}).setdefault(joint, {})
+    samples[label] = raw
+    # A raw endpoint is only meaningful with the configuration of the other
+    # links that made it reachable.  Preserve that full pose for IK/sweep
+    # validation instead of treating every endpoint as independently usable.
+    anchors[label] = {name: int(round(anchor[name])) for name in JOINTS}
+    temporary = WORKSPACE_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(saved, indent=2) + "\n")
+    temporary.replace(WORKSPACE_FILE)
+    print(f"Recorded {profile} workspace endpoint {joint}.{label}={raw} in {WORKSPACE_FILE}")
+    if {"a", "b"} <= samples.keys():
+        lo, hi = sorted((samples["a"], samples["b"]))
+        print(f"  {profile} IK working range for {joint}: {lo}..{hi} raw ticks")
 
 
 def build_plan(start, stand, speed_deg_s, hold_s, calib, margin):
@@ -209,6 +301,23 @@ def positions_by_joint(raw_by_id, ids):
     return {j: float(raw_by_id[ids[j]]) for j in JOINTS}
 
 
+def read_positions_with_retry(bus, ids, attempts=3):
+    """Read the full servo set before a plan; transient Feetech packets are retried.
+
+    This runs before torque is enabled and never writes to the arm.
+    """
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        try:
+            return positions_by_joint(bus.read_positions(), ids)
+        except BusError as error:
+            last_error = error
+            if attempt < attempts:
+                print(f"initial position read failed ({attempt}/{attempts}): {error}; retrying")
+                time.sleep(0.1)
+    raise last_error
+
+
 def temperatures_by_joint(bus, ids):
     temps = bus.read_temperatures()
     return {j: temps[ids[j]] for j in JOINTS}
@@ -258,17 +367,6 @@ def print_plan(start, stand, rest, plan, args, calib, temps):
     for p in (0.25, 0.50, 0.75):
         mid = interpolate(start, stand, p)
         print(f"{p:<10.0%}" + " ".join(f"{mid[j]:>14}" for j in MOVING))
-    ref = {j: REST_REF[j] for j in JOINTS}, {j: STAND_DEFAULT[j] for j in JOINTS}
-    print("\ncross-check against your expected waypoints (measured rest -> default stand):")
-    all_ok = True
-    for p, exp in EXPECTED_MID.items():
-        calc = interpolate(ref[0], ref[1], p)
-        same = all(abs(calc[j] - exp[j]) <= 1 for j in MOVING)  # +-1: exact 2048.5 ties round either way
-        all_ok &= same
-        print(f"  {p:>4.0%}: calc " + ", ".join(f"{j.split('_')[0]} {calc[j]}" for j in MOVING)
-              + f" | expected " + ", ".join(f"{exp[j]}" for j in MOVING) + ("  OK" if same else "  MISMATCH")
-              + ("  (rounding tie, differs by 1)" if same and any(calc[j] != exp[j] for j in MOVING) else ""))
-    print("  -> " + ("all waypoints match" if all_ok else "SOME WAYPOINTS DIFFER"))
     ticks, arrived = simulate(start, stand, deg_s_to_ticks_per_s(args.speed) / RATE_HZ)
     print(f"\nsimulated ramp: {ticks} ticks = {ticks / RATE_HZ:.1f} s; joints arrive on ticks "
           + ", ".join(f"{j.split('_')[0]}={arrived[j]}" for j in MOVING))
@@ -276,25 +374,60 @@ def print_plan(start, stand, rest, plan, args, calib, temps):
 
 # ---- the run -------------------------------------------------------------------------------------------
 def run(args):
-    calib = json.loads(Path(args.calibration).expanduser().read_text())
+    hardware_calib = json.loads(Path(args.calibration).expanduser().read_text())
+    # A stand transition has its own explicitly recorded endpoints.  Keep its
+    # safety check against servo hardware limits; pose-profile ranges are
+    # exported for the future IK/pointer planner, where collision context is
+    # known, rather than incorrectly treating one profile as global.
+    calib = hardware_calib
     ids = {j: calib[j]["id"] for j in JOINTS}
-    stand_override = dict(STAND_DEFAULT)
+    poses = load_poses()
+    requested_stand = {}
     for item in args.stand or []:
         name, _, value = item.partition("=")
         if name not in MOVING or not value.lstrip("-").isdigit():
             sys.exit(f"--stand takes JOINT=RAW for {MOVING}, got '{item}'")
-        stand_override[name] = int(value)
+        requested_stand[name] = int(value)
 
     bus = temps = None
     if args.offline:
-        start = {j: float(REST_REF[j]) for j in JOINTS}
-        print("OFFLINE: assuming the measured rest pose as the start pose; serial port not opened.")
+        if "rest" not in poses:
+            sys.exit("--offline needs a recorded rest pose; run --record-rest on the real arm first")
+        start = {j: float(poses["rest"][j]) for j in JOINTS}
+        print("OFFLINE: assuming the recorded rest pose as the start pose; serial port not opened.")
     else:
         bus = StandBus(args.port, [ids[j] for j in JOINTS])
         bus.open()
-        start = positions_by_joint(bus.read_positions(), ids)
+        start = read_positions_with_retry(bus, ids)
         temps = temperatures_by_joint(bus, ids)
         print(f"connected on {args.port}; current raw: " + ", ".join(f"{j}={start[j]:.0f}" for j in JOINTS))
+
+    if args.record_rest or args.record_stand or args.record_bound:
+        if args.record_bound:
+            joint, sep, label = args.record_bound.partition("=")
+            if not sep:
+                sys.exit("--record-bound takes JOINT=A or JOINT=B")
+            try:
+                save_workspace_bound(joint, label.lower(), start[joint], hardware_calib, args.profile, start)
+            except (KeyError, ValueError) as error:
+                sys.exit(str(error))
+        else:
+            name = "rest" if args.record_rest else "stand"
+            save_pose(name, start)
+        if bus:
+            bus.close()
+        return 0
+
+    if "stand" not in poses and not requested_stand:
+        if bus:
+            bus.close()
+        sys.exit("No recorded stand pose. Capture a verified upright pose with --record-stand first.")
+
+    # The start/return pose is always the live encoder reading.  A recorded
+    # stand supplies only its three moving-joint targets, so this never relies
+    # on a central raw pose or old calibration offsets.
+    stand_override = dict(poses.get("stand", start))
+    stand_override.update(requested_stand)
 
     stand = {j: float(stand_override[j]) if j in MOVING else start[j] for j in JOINTS}
     rest = dict(start)  # the pose we return to is whatever we found at startup
@@ -303,14 +436,15 @@ def run(args):
 
     # refusals ------------------------------------------------------------------------------------------
     refuse = []
-    deviating = check_rest_deviation(start)
+    # The real encoder reading is the trajectory start and return pose.  A
+    # recorded rest pose is a useful reference/checkpoint, not a requirement
+    # to pass through a hard-coded central configuration.
+    deviating = check_rest_deviation(start, reference=poses["rest"])
     if deviating:
-        print(f"\nWARNING: start pose is not the measured rest pose (> {REST_TOLERANCE} ticks off): "
-              "the arm may already be raised or in an unexpected pose.")
+        print(f"\nNOTICE: start differs from the recorded rest pose (> {REST_TOLERANCE} ticks). "
+              "The trajectory will start here and return here; no central pose is required.")
         for j, cur, ref_raw, diff in deviating:
             print(f"    {j}: current {cur:.0f}, rest {ref_raw}, diff {diff:+.0f}")
-        if not args.force:
-            refuse.append("start pose differs from the rest pose (use --force to override)")
     refuse += plan["stand_margin_problems"] + plan["stand_range_problems"] + plan["rest_range_problems"]
     if temps and any(t is not None and t > TEMP_STOP_C for t in temps.values()):
         refuse.append(f"a motor is above {TEMP_STOP_C} C")
@@ -345,6 +479,7 @@ def execute(args, bus, ids, start, stand, rest, calib):
         time.sleep(0.1)
 
     goal = dict(rest)
+    bus.configure_position_mode()
     arm.set_acceleration(args.accel)
     arm.write_goals(goal)   # goal = current pose first ...
     arm.torque(True)        # ... then torque on
@@ -352,6 +487,10 @@ def execute(args, bus, ids, start, stand, rest, calib):
 
     phase, target = "up", stand
     steps = make_steps(goal, target, step_per_tick)
+    phase_started = time.monotonic()
+    # A slow trajectory needs a few seconds to overcome static friction. Only
+    # treat lag as fatal after it persists for this grace period.
+    lag_since = None
     hold_t0 = None
     consecutive = total_fails = 0
     warned_at = {}
@@ -359,11 +498,13 @@ def execute(args, bus, ids, start, stand, rest, calib):
     next_tick = time.monotonic()
 
     def start_lowering(reason):
-        nonlocal phase, target, steps
+        nonlocal phase, target, steps, phase_started, lag_since
         if phase == "down":
             return
         phase, target = "down", rest
         steps = make_steps(goal, target, step_per_tick)
+        phase_started = time.monotonic()
+        lag_since = None
         print(f"-> lowering to the rest pose: {reason}")
 
     try:
@@ -391,9 +532,12 @@ def execute(args, bus, ids, start, stand, rest, calib):
             if irq.lower and phase != "down":
                 start_lowering("Ctrl+C")
             lagging = lagging_joints(goal, cur, args.max_lag)
-            if lagging and phase != "down":
-                start_lowering("servo not following (goal - current > " + str(args.max_lag) + " ticks): "
-                               + ", ".join(f"{j} {d:+.0f}" for j, d in lagging))
+            if phase == "up" and lagging:
+                lag_since = lag_since or now
+                if now - lag_since >= 3.0:
+                    start_lowering("servo lag persisted for 3 s: " + ", ".join(f"{j} {d:+.0f}" for j, d in lagging))
+            else:
+                lag_since = None
 
             if now >= next_report:
                 next_report = now + 1.0
@@ -467,14 +611,26 @@ def execute(args, bus, ids, start, stand, rest, calib):
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--execute", action="store_true", help="really move the arm (default: dry run)")
+    record_group = p.add_mutually_exclusive_group()
+    record_group.add_argument("--record-rest", action="store_true",
+                              help="save the current raw pose as the folded rest pose; never writes to servos")
+    record_group.add_argument("--record-stand", action="store_true",
+                              help="save the current raw pose as the raised stand pose; never writes to servos")
+    record_group.add_argument("--record-bound", metavar="JOINT=A|B",
+                              help="save one manually verified endpoint for a moving joint; never writes to servos")
+    p.add_argument("--profile", default="upright",
+                   help="named pose-dependent workspace profile used with --record-bound (default: upright)")
     p.add_argument("--offline", action="store_true", help="dry run without opening the serial port")
-    p.add_argument("--force", action="store_true", help="start even if the arm is not near the rest pose")
-    p.add_argument("--port", default="/dev/so101_follower")
-    p.add_argument("--calibration", default=str(CALIB_FILE))
+    p.add_argument("--port", default="/dev/ttyACM0")
+    p.add_argument("--calibration", default=str(CALIB_FILE),
+                   help="raw ID/range safety profile (does not need LeRobot homing offsets)")
     p.add_argument("--stand", nargs="+", metavar="JOINT=RAW", help="override stand targets, e.g. elbow_flex=1100")
     p.add_argument("--speed", type=float, default=5.0, help=f"deg/s, max {SPEED_MAX_DEG_S:.0f}")
     p.add_argument("--hold_s", type=float, default=10.0, help=f"seconds, max {HOLD_MAX_S:.0f}")
-    p.add_argument("--margin", type=int, default=80, help="ticks inside range_min/max for the stand pose")
+    # The upright pose was physically recorded at elbow_flex=4070, only 16 ticks
+    # below this calibrated servo's 4086 upper limit.  Keep a small buffer, but
+    # accept that verified pose when the normal command is used.
+    p.add_argument("--margin", type=int, default=10, help="ticks inside range_min/max for the recorded stand pose")
     p.add_argument("--accel", type=int, default=20, help="servo acceleration register (<= 20 recommended)")
     p.add_argument("--max_lag", type=int, default=MAX_LAG_DEFAULT,
                    help="ticks; start lowering if goal - current exceeds this for any joint")

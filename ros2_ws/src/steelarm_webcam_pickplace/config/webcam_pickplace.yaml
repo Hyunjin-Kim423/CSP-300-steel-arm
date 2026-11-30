@@ -1,0 +1,80 @@
+webcam_pickplace:
+  ros__parameters:
+    # Laptop USB webcam. Use the Windows DirectShow index (usually 0) or a video path.
+    camera_index: 0
+    width: 1280
+    height: 720
+    fps: 30
+
+    # Existing Ultralytics YOLO weight file. Set this to the weight you already use.
+    # A COCO weight is fine for a smoke test, but train/use the relevant object classes.
+    yolo_weights: "yolo11n.pt"
+    confidence_threshold: 0.55
+    target_class: ""
+
+    # Planar calibration: metres in base_link = origin + scale * (pixel - pixel_origin).
+    # Measure and replace these values. This deliberately avoids pretending a monocular
+    # webcam can provide depth; set table_z_m to the measured tabletop height instead.
+    pixel_origin: [640.0, 360.0]
+    metres_per_pixel: [0.0005, -0.0005]
+    base_origin_xy_m: [0.20, 0.00]
+    table_z_m: 0.025
+    approach_height_m: 0.08
+    lift_height_m: 0.12
+
+    # Clicking an empty table region sets the drop point. Set to a fixed safe bin point
+    # if you prefer not to click a destination.
+    drop_xy_m: [0.18, -0.16]
+
+    # Topics consumed by the arm-specific adapter. The current repository does not
+    # contain arm_pointer, so commands are published as standard ROS messages.
+    pose_topic: "/arm_pick_place/target_pose"
+    gripper_topic: "/arm_pick_place/gripper_close"
+    command_topic: "/arm_pick_place/command"
+    # Conservative fixed wait between phases. Tune after dry-run logs show
+    # every pose can be reached; a later action protocol can replace this.
+    # At the configured 20 deg/s arm limit, even the longest initial joint
+    # move completes in about 6 s.  Keep a small arrival margin before the
+    # next pick/place phase overwrites the target.
+    step_delay_s: 10.0
+    # The arm begins the first approach shortly after opening the gripper;
+    # only the gripper itself needs this brief mechanical settle time.
+    gripper_settle_s: 0.5
+    dry_run: true
+
+# Converts the webcam node's pose/gripper topics into raw SO-101 goals.
+# Keep this true until the camera-to-table values above and the IK logs have
+# been checked with the arm clear of people and objects.
+pickplace_arm_adapter:
+  ros__parameters:
+    dry_run: true
+    port: /dev/ttyACM0
+    control_rate_hz: 50.0
+    # 5 deg/s did not overcome static friction in the loaded vertical joints.
+    # 20 deg/s was manually verified as a suitable speed for this arm.
+    max_speed_deg_s: 20.0
+    servo_acceleration: 20
+    limit_margin_ticks: 10
+    pose_topic: /arm_pick_place/target_pose
+    gripper_topic: /arm_pick_place/gripper_close
+    # Defaults to ~/so101_work/stand_pose_limits_2026-11-13.json.
+    calibration_file: ""
+    pan_front_raw: 1976.0
+    pan_sign: -1
+    shoulder_x_m: 0.0304
+    shoulder_z_m: 0.0
+    # This is the physical installation verified in the DY branch: the desk
+    # workspace is on the arm's back side.  Pan remains independent of it.
+    target_side: -1
+    tool_offset_m: 0.035
+    lift_zero_raw: 2400.0
+    elbow_zero_raw: 1840.0
+    wrist_zero_raw: 2070.0
+    lift_sign: 1
+    elbow_sign: 1
+    # Probe verified: increasing raw wrist ticks turns the gripper toward the
+    # camera/workspace, opposite to the URDF convention used by the solver.
+    wrist_sign: -1
+    # range_max is 3367 but the adapter keeps a 10-tick safety margin.
+    gripper_open_raw: 3357.0
+    gripper_close_raw: 2045.0

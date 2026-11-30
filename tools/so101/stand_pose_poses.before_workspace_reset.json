@@ -1,0 +1,18 @@
+{
+  "rest": {
+    "shoulder_pan": 2038,
+    "shoulder_lift": 1986,
+    "elbow_flex": 2017,
+    "wrist_flex": 1820,
+    "wrist_roll": 2047,
+    "gripper": 2046
+  },
+  "stand": {
+    "shoulder_pan": 2112,
+    "shoulder_lift": 3150,
+    "elbow_flex": 4070,
+    "wrist_flex": 2997,
+    "wrist_roll": 2046,
+    "gripper": 2046
+  }
+}

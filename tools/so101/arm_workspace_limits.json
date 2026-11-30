@@ -1,0 +1,42 @@
+{
+  "version": 2,
+  "profiles": {
+    "shoulder_extension": {
+      "description": "Independently measured shoulder_lift endpoints. Other joint ranges are intentionally not inferred from a stand pose.",
+      "samples": {
+        "shoulder_lift": {
+          "a": 1986,
+          "b": 228
+        }
+      }
+    },
+    "upright": {
+      "samples": {
+        "shoulder_lift": {
+          "a": 1994,
+          "b": 207
+        },
+        "gripper": {
+          "a": 2045,
+          "b": 3367
+        },
+        "wrist_flex": {
+          "a": 1831,
+          "b": 114
+        },
+        "elbow_flex": {
+          "a": 3938,
+          "b": 2043
+        },
+        "shoulder_pan": {
+          "a": 795,
+          "b": 3397
+        },
+        "wrist_roll": {
+          "a": 2094,
+          "b": 4081
+        }
+      }
+    }
+  }
+}

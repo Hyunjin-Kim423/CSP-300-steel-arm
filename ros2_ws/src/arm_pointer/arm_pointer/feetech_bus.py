@@ -17,6 +17,11 @@ ADDR_TORQUE_ENABLE = 40
 ADDR_ACCELERATION = 41
 ADDR_GOAL_POSITION = 42
 ADDR_PRESENT_POSITION = 56
+ADDR_OPERATING_MODE = 33
+ADDR_P_COEFFICIENT = 21
+ADDR_D_COEFFICIENT = 22
+ADDR_I_COEFFICIENT = 23
+ADDR_MAXIMUM_ACCELERATION = 85
 
 
 class BusError(RuntimeError):
@@ -72,6 +77,20 @@ class FeetechBus:
     def set_acceleration(self, value: int) -> None:
         for i in self.ids:
             self._write1(i, ADDR_ACCELERATION, int(value))
+
+    def configure_position_mode(self, p=16, i_gain=0, d=32, maximum_acceleration=254) -> None:
+        """Match LeRobot's STS3215 position-control setup before enabling torque.
+
+        The low-level pointer tools otherwise only write a goal and can inherit
+        stale settings when a LeRobot calibration was interrupted before its
+        final ``configure()`` call.
+        """
+        for motor_id in self.ids:
+            self._write1(motor_id, ADDR_OPERATING_MODE, 0)  # STS position mode
+            self._write1(motor_id, ADDR_P_COEFFICIENT, int(p))
+            self._write1(motor_id, ADDR_I_COEFFICIENT, int(i_gain))
+            self._write1(motor_id, ADDR_D_COEFFICIENT, int(d))
+            self._write1(motor_id, ADDR_MAXIMUM_ACCELERATION, int(maximum_acceleration))
 
     def set_torque(self, enable: bool, ids: list[int] | None = None) -> None:
         for i in ids or self.ids:
