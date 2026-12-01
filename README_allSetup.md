@@ -121,16 +121,19 @@ In the app: left controller menu button → Settings → **Debug** tab → turn 
 
 | What | Where | Shared (git) |
 |---|---|---|
-| Package defaults (hand-measured joint values) | `ros2_ws/src/arm_pointer/config/params.yaml` | yes |
-| Team arm settings, every mode | `config/steelarm/arm_common.yaml` | yes |
-| Team desk-side ready pose (object modes) | `config/steelarm/arm_object.yaml` | yes |
+| Arm settings, every mode (hand-measured joint values, speed, ...) | `ros2_ws/src/arm_pointer/config/params.yaml` | yes |
+| Arm settings, object modes only (desk-side ready pose) | `ros2_ws/src/arm_pointer/config/params_object.yaml` | yes |
 | Tag mount, bridge settings | `ros2_ws/src/steelarm_calibration/config/*.yaml` | yes |
 | App settings (menus, Debug switches) | saved on the headset (Settings panel) | no |
 | Arm calibration | `local/calibration/my_follower_arm.json` (made automatically) | no |
-| PC overrides | `local/arm_local.yaml`, `local/arm_object.yaml` (optional) | no |
+| PC overrides (to try a value) | `local/arm_local.yaml`, `local/arm_object.yaml` (optional) | no |
 | Logs | `local/logs/` | no |
 
-Later files override earlier ones; details in `config/steelarm/README.md`.
+The dashboard loads `params.yaml`, then (object modes) `params_object.yaml`, then the optional `local/` files;
+a later file wins. When the arm starts, the dashboard's event list shows which files were used.
+
+The values in these files are for **our** arm, desk and tag mount. On a different arm (a fork, another lab),
+measure them again (front, joint zeros, ready poses, `tag_mount.yaml`).
 
 ---
 

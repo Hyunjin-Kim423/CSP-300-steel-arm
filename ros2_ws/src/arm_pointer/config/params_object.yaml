@@ -1,0 +1,11 @@
+# Object modes (dashboard modes 2 and 4) only: loaded AFTER params.yaml, so only these values change.
+# Desk-side ready pose: the hand leans over the desk. object_target.py mirrors a desk-side object point,
+# and target_side 1 means "the target is in front of the hand", so the arm points at the object.
+# Recorded by hand on our arm and desk (2026-11-24): python3 tools/steelarm/record_pose.py --shared
+# A PC can override it with local/arm_object.yaml (record_pose.py without --shared).
+pointer_node:
+  ros__parameters:
+    ready_shoulder_lift_raw: 2859
+    ready_elbow_flex_raw: 1047
+    ready_wrist_flex_raw: 1760
+    target_side: 1

@@ -9,7 +9,7 @@ pointer_node:
     dry_run: true
     control_rate_hz: 50.0
     # Speed limit of each joint.
-    max_speed_deg_s: 20.0
+    max_speed_deg_s: 15.0
     # STS3215 acceleration register (0-254). Lower is softer.
     servo_acceleration: 20
     # Stay this far inside the calibrated min/max.

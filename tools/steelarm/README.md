@@ -32,9 +32,35 @@ Every program logs to `local/logs/session_<date>/<name>.log`. When one fails, it
 | `record_pose.py` | Records a ready pose by hand, read-only (`--shared` writes the team file) |
 | `capture_frames.py/.sh` | Camera check for the AprilTag: saves frames, tests them for the tag |
 | `setup_wsl.sh` | Installs/builds everything in WSL |
+| `build_repo.sh` | Builds this repo's ROS packages in the style ros2_ws already uses (the launcher runs it when sources changed) |
 | `preflight.ps1` | Windows checks before the dashboard (run by `start_steelarm.bat`; `nocheck` skips it) |
 
-Settings files and their order: [`config/steelarm/README.md`](../../config/steelarm/README.md).
+## Arm settings
+
+The dashboard starts `arm_pointer` with these files, in this order (**a later file wins**; each holds only what it changes):
+
+| # | File | Committed | Used in |
+|---|---|---|---|
+| 1 | `ros2_ws/src/arm_pointer/config/params.yaml` | yes | every mode (the head modes use only this) |
+| 2 | `ros2_ws/src/arm_pointer/config/params_object.yaml` | yes | object modes: desk-side ready pose, `target_side: 1` |
+| 3 | `local/arm_object.yaml` | no | object modes, this PC only (`record_pose.py` without `--shared`) |
+| 4 | `local/arm_local.yaml` | no | every mode, this PC only: try a value here first |
+| - | command line (dashboard) | - | `port`, `dry_run`, `vertical_ik`, `calibration_file`, topic remap |
+
+The source files are read directly, so editing them needs no rebuild. The arm calibration
+(`local/calibration/my_follower_arm.json`) is per PC and is read from the motors on first use.
+
+## Building
+
+`steelarm.sh` runs `build_repo.sh --if-changed` before the dashboard: it rebuilds `steelarm_calibration` and
+`arm_pointer` only when a source file changed, **in the style ros2_ws already uses** (with or without
+`--symlink-install`), so it does not clash with your own `colcon build`. Guidelines:
+
+- Build however you like; the launcher follows your style. Do not mix styles yourself: if you switch,
+  delete `ros2_ws/build` and `ros2_ws/install` first (they are generated, nothing is lost).
+- If the automatic build fails (for example your change is half done), the dashboard still starts with the
+  previous build and says so. `local/logs/colcon_build.log` has the error.
+- Do not run your own endpoint / LOCK / arm nodes in other terminals while the dashboard runs: they would start twice.
 
 ## Adding things
 

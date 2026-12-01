@@ -31,9 +31,9 @@ ADDR_TORQUE_ENABLE, ADDR_PRESENT_POSITION = 40, 56
 MARGIN = 60  # same as limit_margin_ticks in params.yaml
 CALIB = LOCAL / "calibration/my_follower_arm.json"
 # Default: a machine-only override (local/arm_object.yaml, beats the team file).
-# --shared: write the TEAM file config/steelarm/arm_object.yaml (commit it so everyone gets the new pose).
+# --shared: write the TEAM file ros2_ws/src/arm_pointer/config/params_object.yaml (commit it so everyone gets it).
 SHARED = "--shared" in sys.argv
-OUT = PROJECT / "config/steelarm/arm_object.yaml" if SHARED else LOCAL / "arm_object.yaml"
+OUT = PROJECT / "ros2_ws/src/arm_pointer/config/params_object.yaml" if SHARED else LOCAL / "arm_object.yaml"
 LOG = LOCAL / "logs" / f"record_pose_{datetime.now():%Y%m%d_%H%M%S}.log"
 LOG.parent.mkdir(parents=True, exist_ok=True)
 _log = open(LOG, "w")
@@ -116,8 +116,8 @@ def main():
         f"# Object mode: desk-side ready pose. Made by tools/steelarm/record_pose.py{' --shared' if SHARED else ''} on "
         f"{datetime.now():%Y-%m-%d %H:%M}.\n"
         + ("# TEAM file (committed). A machine can override it with local/arm_object.yaml.\n" if SHARED else
-           "# Machine-only override (git-ignored). Overrides config/steelarm/arm_object.yaml.\n")
-        + "# Loaded by the dashboard in object modes, after params.yaml and config/steelarm/arm_common.yaml.\n"
+           "# Machine-only override (git-ignored). Overrides arm_pointer/config/params_object.yaml.\n")
+        + "# Loaded by the dashboard in object modes, after params.yaml and params_object.yaml.\n"
         "# Desk-side ready pose: the hand leans over the desk, so the mirrored target + target_side 1 points at the object.\n"
         "pointer_node:\n  ros__parameters:\n"
         + "".join(f"    ready_{j}_raw: {pos[j]}\n" for j in READY)

@@ -89,7 +89,7 @@ PY
 [ -n "$MISSING" ] && { echo "installing missing: $MISSING"; $PIP --no-deps $MISSING || fail "pip missing requirements"; }
 
 step "6. This repo's packages (steelarm_calibration, arm_pointer)"
-cd "$REPO/ros2_ws" && colcon build --packages-select steelarm_calibration arm_pointer || fail "colcon build repo"
+bash "$HERE/build_repo.sh" || fail "colcon build repo"
 
 step "7. Serial port permission"
 id -nG | grep -qw dialout && echo "OK   dialout group" || { sudo usermod -aG dialout "$USER" && echo "added to dialout: CLOSE and reopen WSL"; }

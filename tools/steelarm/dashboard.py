@@ -29,15 +29,15 @@ REPO = TOOLS.parents[1]
 UNITY_DIR = REPO / "CSP-SteelArm"          # yolov8n-seg.pt lives here (the YOLO launch uses a relative path)
 OBJECT_NODE = TOOLS / "object_target.py"
 RECORD_RANGES = TOOLS / "record_ranges.py"
-# Settings, loaded in this order (a later file wins). See config/steelarm/README.md.
-#   1. arm_pointer/config/params.yaml       the arm_pointer package defaults (hand-measured joint values)
-#   2. config/steelarm/arm_common.yaml       TEAM: every mode
-#   3. config/steelarm/arm_object.yaml       TEAM: object modes (desk-side ready pose)
-#   4. local/arm_object.yaml                 THIS PC only: object modes (record_pose.py without --shared)
-#   5. local/arm_local.yaml                  THIS PC only: every mode (e.g. wrist_zero_raw while tuning)
-CONFIG = REPO / "config" / "steelarm"
-ARM_COMMON = CONFIG / "arm_common.yaml"
-ARM_OBJECT = CONFIG / "arm_object.yaml"
+# Arm settings, loaded in this order (a later file wins; each file holds only what it changes):
+#   1. ros2_ws/src/arm_pointer/config/params.yaml          TEAM: all values (head mode uses only this)
+#   2. ros2_ws/src/arm_pointer/config/params_object.yaml   TEAM: object modes only (desk-side ready pose)
+#   3. local/arm_object.yaml    THIS PC only: object modes (record_pose.py without --shared)
+#   4. local/arm_local.yaml     THIS PC only: every mode (try a value here before changing a team file)
+# The source files are used directly (not the installed copy), so an edit counts at the next start.
+ARM_CONFIG = REPO / "ros2_ws" / "src" / "arm_pointer" / "config"
+PARAMS = ARM_CONFIG / "params.yaml"
+PARAMS_OBJECT = ARM_CONFIG / "params_object.yaml"
 LOCAL = REPO / "local"                     # machine-specific files and logs (git-ignored)
 LOCAL_OBJECT = LOCAL / "arm_object.yaml"
 LOCAL_ARM = LOCAL / "arm_local.yaml"
@@ -382,12 +382,9 @@ class Dashboard:
             self.add("object_target", ["python3", OBJECT_NODE], parse=self.parse_object)
 
     def arm_cmd(self):
-        from ament_index_python.packages import get_package_share_directory
-        share = Path(get_package_share_directory("arm_pointer")) / "config" / "params.yaml"
-        cmd = ["ros2", "run", "arm_pointer", "pointer_node", "--ros-args", "--params-file", share,
-               "--params-file", ARM_COMMON]
+        cmd = ["ros2", "run", "arm_pointer", "pointer_node", "--ros-args", "--params-file", PARAMS]
         if self.kind == "object":
-            cmd += ["--params-file", ARM_OBJECT]
+            cmd += ["--params-file", PARAMS_OBJECT]
             if LOCAL_OBJECT.exists():
                 cmd += ["--params-file", LOCAL_OBJECT]
             cmd += ["-r", "target_point:=/object_target_point", "-p", "target_side:=1"]
@@ -404,10 +401,10 @@ class Dashboard:
         missing = []
         if not CALIB.exists():
             missing.append("arm calibration (" + (self.calib_note or "made automatically when the arm USB is found") + ")")
-        if not ARM_COMMON.exists():
-            missing.append("config/steelarm/arm_common.yaml")
-        if self.kind == "object" and not ARM_OBJECT.exists():
-            missing.append("config/steelarm/arm_object.yaml")
+        if not PARAMS.exists():
+            missing.append("arm_pointer/config/params.yaml")
+        if self.kind == "object" and not PARAMS_OBJECT.exists():
+            missing.append("arm_pointer/config/params_object.yaml")
         return missing
 
     def target_state(self):
@@ -447,7 +444,11 @@ class Dashboard:
             if not auto:
                 self.event("cannot start the arm: " + "; ".join(reasons))
             return
-        self.add("arm", self.arm_cmd(), parse=self.parse_arm)
+        cmd = self.arm_cmd()
+        files = [Path(c).name if "/local/" not in str(c) else "local/" + Path(c).name
+                 for i, c in enumerate(cmd) if i and cmd[i - 1] == "--params-file"]
+        self.event("arm settings (later wins): " + " -> ".join(files))
+        self.add("arm", cmd, parse=self.parse_arm)
 
     def shutdown(self):
         if self.stopping:
@@ -482,7 +483,8 @@ class Dashboard:
         extras = [n for f, n in ((LOCAL_OBJECT, "local/arm_object.yaml"), (LOCAL_ARM, "local/arm_local.yaml"))
                   if f.exists() and (self.kind == "object" or f is LOCAL_ARM)]
         R.append(("Arm settings", "FAIL" if missing else "OK", "missing: " + ", ".join(missing) if missing else
-                  "team config/steelarm" + (" + " + " + ".join(extras) if extras else "") +
+                  "arm_pointer/config/params.yaml" + (" + params_object.yaml" if self.kind == "object" else "") +
+                  (" + " + " + ".join(extras) if extras else "") +
                   (f" + AIM_UP {self.aim_up} deg" if self.aim_up else "")))
         R.append(self.proc_row("ROS endpoint", "endpoint", "running"))
         head, cam = (self.ros.rate("head"), self.ros.rate("camera")) if self.ros else (0, 0)
