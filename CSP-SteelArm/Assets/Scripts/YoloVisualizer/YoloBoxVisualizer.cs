@@ -25,6 +25,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 //   ScanFrame              image position <-> world position for one camera frame
 //   OneEuroFilter3         position smoothing
 //   ControllerInput        buttons, aim ray, "is this hand on the UI?"
+//   UserHandFilter         ignores "person" results that are the user's own hand / arm
 //   ScanWaveEffect         the wave played while scanning
 //
 // Values that rarely need changing are constants at the top of the class that uses them.
@@ -101,6 +102,7 @@ public class YoloBoxVisualizer : MonoBehaviour
     ObjectTracker tracker;
     XROrigin xrOrigin;
     ControllerInput[] controllers;
+    UserHandFilter handFilter;
     Material registeredFill;
     Material unregisteredFill;
     ObjectCube hovered;
@@ -132,6 +134,7 @@ public class YoloBoxVisualizer : MonoBehaviour
     {
         publisher = GetComponent<CameraImagePublisher>();
         xrOrigin = FindAnyObjectByType<XROrigin>();
+        handFilter = new UserHandFilter();
         controllers = new[]
         {
             new ControllerInput("RightHand", InteractorHandedness.Right),
@@ -178,6 +181,7 @@ public class YoloBoxVisualizer : MonoBehaviour
     void OnDestroy()
     {
         AppSettings.Changed -= OnSettingsChanged;
+        handFilter?.Dispose();
         if (controllers == null)
             return;
         foreach (var controller in controllers)
@@ -189,6 +193,7 @@ public class YoloBoxVisualizer : MonoBehaviour
 
     void Update()
     {
+        handFilter.Record(xrOrigin);   // where the user's hands are now (to recognize them in later results)
         bool stream = liveMode || !RobotLocked;
         if (publisher.continuousPublish != stream)
         {
@@ -252,10 +257,12 @@ public class YoloBoxVisualizer : MonoBehaviour
         if (!publisher.CameraAccess.IsPlaying || !publisher.TryGetFrame(msg.header.stamp, out var info))
             return;
         var frame = new ScanFrame(publisher.CameraAccess, info.cameraPose, info.imageSize);
-        tracker.Process(msg.detections, frame, scan, info.angularSpeed, Time.time);
+        long frameTicks = msg.header.stamp.sec * System.TimeSpan.TicksPerSecond + msg.header.stamp.nanosec / 100;
+        DetectionMsg[] detections = handFilter.Filter(msg.detections, frame, frameTicks);
+        tracker.Process(detections, frame, scan, info.angularSpeed, Time.time);
 
         if (scan)
-            Debug.Log($"[steelarm] Scan: {msg.detections.Length} result(s), {tracker.VisibleCount} object(s) shown");
+            Debug.Log($"[steelarm] Scan: {detections.Length} result(s), {tracker.VisibleCount} object(s) shown");
     }
 
     // Live: results stopped coming (YOLO node down?), so the objects on screen are stale.
@@ -401,9 +408,10 @@ public class YoloBoxVisualizer : MonoBehaviour
             int shown = tracker.VisibleCount;
             Debug.Log($"[steelarm] objects: {shown} shown, {tracker.Count - shown} tentative | last {seconds:0} s: {resultCount} results, " +
                       $"{depth.measurements} measurements, {depth.rays} depth rays ({depth.rays / seconds:0} rays/s), " +
-                      $"{tracker.cutOffResults} cut off by the image border, {tracker.duplicatesSkipped} duplicates skipped");
+                      $"{tracker.cutOffResults} cut off by the image border, {tracker.duplicatesSkipped} duplicates skipped, " +
+                      $"{handFilter.dropped} user's hand(s) ignored");
         }
-        resultCount = depth.measurements = depth.rays = tracker.cutOffResults = tracker.duplicatesSkipped = 0;
+        resultCount = depth.measurements = depth.rays = tracker.cutOffResults = tracker.duplicatesSkipped = handFilter.dropped = 0;
         statsSince = Time.time;
     }
 }
