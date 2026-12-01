@@ -9,6 +9,9 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 //
 //   Live mode   camera frames are sent continuously; the objects follow the real ones.
 //   Scan mode   A / X sends one camera frame; its objects stay where they were found until the next scan.
+// The mode is a setting (wrist menu > View > Scan mode, AppSettings.liveScan) and can be switched while running.
+// Scan mode still streams camera frames until the PC dashboard reports LOCK: the AprilTag alignment needs them.
+// Only the scan frame's YOLO result is used in scan mode, so the extra frames change nothing on screen.
 //
 // This component only connects the parts and holds the settings. The work is done in (Assets/Scripts/YoloVisualizer):
 //   CameraImagePublisher   sends camera frames to YOLO and remembers the camera pose of each
@@ -30,7 +33,8 @@ public class YoloBoxVisualizer : MonoBehaviour
 {
     // ===================== Inspector =====================
 
-    [Tooltip("On: camera frames are sent continuously and the objects follow the real ones. Off: A / X scans once.")]
+    [Tooltip("Set from the settings (wrist menu > View > Scan mode) at start and whenever it changes. " +
+             "On: camera frames are sent continuously and the objects follow the real ones. Off: A / X scans once.")]
     public bool liveMode = true;
     [Tooltip("YOLO results topic.")]
     public string topicName = "/yolo/detections";
@@ -127,7 +131,6 @@ public class YoloBoxVisualizer : MonoBehaviour
     void Start()
     {
         publisher = GetComponent<CameraImagePublisher>();
-        publisher.continuousPublish = liveMode; // scan mode: frames are only sent on request
         xrOrigin = FindAnyObjectByType<XROrigin>();
         controllers = new[]
         {
@@ -142,23 +145,59 @@ public class YoloBoxVisualizer : MonoBehaviour
 
         depth = new DepthMeasurer(gameObject);
         tracker = new ObjectTracker(this, depth, lineMaterial);
-        if (!liveMode && !TryGetComponent(out wave))
-            wave = gameObject.AddComponent<ScanWaveEffect>();
 
         statsSince = Time.time;
+        ApplyScanMode(force: true);
+        AppSettings.Changed += OnSettingsChanged;
+    }
+
+    void OnSettingsChanged() => ApplyScanMode(force: false);
+
+    // Live <-> scan. The objects of the old mode are removed (scan objects don't follow, live ones would freeze).
+    void ApplyScanMode(bool force)
+    {
+        bool live = AppSettings.Current.liveScan;
+        if (!force && live == liveMode)
+            return;
+        liveMode = live;
+        publisher.continuousPublish = live; // scan mode: frames are only sent on request
+        if (!live && wave == null && !TryGetComponent(out wave))
+            wave = gameObject.AddComponent<ScanWaveEffect>();
+        scanPendingSince = -1f;
+        if (!force)
+        {
+            if (ObjectMenuGenerator._instance != null)
+                ObjectMenuGenerator._instance.CloseCurrent();
+            hovered?.SetHighlight(false, outlineColor);
+            hovered = null;
+            tracker.RemoveAll();
+        }
         Debug.Log("[steelarm] YOLO objects: " + (liveMode ? "live mode" : "scan mode (A / X)"));
     }
 
     void OnDestroy()
     {
+        AppSettings.Changed -= OnSettingsChanged;
         if (controllers == null)
             return;
         foreach (var controller in controllers)
             controller.Dispose();
     }
 
+    // True once the PC dashboard reports the AprilTag LOCK (from /steelarm/status; stays true if the status stops).
+    static bool RobotLocked => DebugHud.Latest != null && DebugHud.Latest.lock_state == "OK";
+
     void Update()
     {
+        bool stream = liveMode || !RobotLocked;
+        if (publisher.continuousPublish != stream)
+        {
+            publisher.continuousPublish = stream;
+            if (!liveMode)
+                Debug.Log(stream ? "[steelarm] Scan mode: camera frames keep streaming until LOCK (the AprilTag needs them)"
+                                 : "[steelarm] Scan mode: LOCKED, camera frames are now sent only on A / X");
+        }
+
         if (liveMode)
             ClearIfSilent();
         else
@@ -201,6 +240,9 @@ public class YoloBoxVisualizer : MonoBehaviour
                 return;
             handledScanTicks = ticks;
             scanPendingSince = -1f;
+            // Each scan starts over: every earlier object is removed (fades out), only this scan's objects are drawn.
+            // There is no "clear" button, so a wrong object from a scan would otherwise stay until it is in view again.
+            tracker.RemoveAll();
         }
         lastResultTime = Time.time;
         LastResultCount = msg.detections.Length;
@@ -250,6 +292,13 @@ public class YoloBoxVisualizer : MonoBehaviour
         {
             PlayWave();
         }
+    }
+
+    // Scan button on the wrist menu (scan mode; with hand tracking there is no A / X).
+    public void ScanFromMenu()
+    {
+        if (!liveMode)
+            RequestScan();
     }
 
     void RequestScan()

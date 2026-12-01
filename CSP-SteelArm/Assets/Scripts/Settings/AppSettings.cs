@@ -11,7 +11,7 @@ public class AppSettings
 {
     public enum Language { Korean, English }
     public enum ColorScheme { GreenRed, BlueOrange }
-    public enum ScanMode { Button, Live }
+    public enum ObjectStyle { Silhouette, Cube, Box }   // silhouette / 3D bounding cube / flat bounding box
     public enum OutlineWidth { Thin, Normal, Thick }
 
     // ----- Scan -----
@@ -35,17 +35,21 @@ public class AppSettings
     // ----- Language -----
     public Language language = Language.English;
 
-    // ----- Advanced -----
-    public ScanMode scanMode = ScanMode.Button;
-    public bool useTracking = true;             // live mode only
-    public bool showLog = false;
+    // ----- View (wrist menu) -----
+    public bool liveScan = true;                // true: objects follow continuously, false: A / X scans once
+    public ObjectStyle objectStyle = ObjectStyle.Silhouette;
 
-    // ----- Debug (Settings > Debug) -----
-    public bool debugHud = false;               // overlay: dashboard status (/steelarm/status) + app values
-    public bool logScanStats = true;            // console: YOLO object statistics every few seconds
-    public bool logSelection = true;            // console: selected object sent to the robot
+    // ----- Accessibility (wrist menu) -----
+    public bool debugHud = false;               // ".bat log console": the PC dashboard's status table in view
+    public bool showLog = false;                // "YOLO log console": the app's [steelarm] log lines in view
     public bool gizmoRobotBase = false;         // gizmo: where the robot base is after LOCK
     public bool gizmoTarget = false;            // gizmo: the point sent to the robot for the selected object
+                                                // (one "Gizmos" switch sets both)
+
+    // ----- Not in the menu (kept for the code that reads them) -----
+    public bool useTracking = true;
+    public bool logScanStats = true;            // console: YOLO object statistics every few seconds
+    public bool logSelection = true;            // console: selected object sent to the robot
 
     // ---------- derived values ----------
 

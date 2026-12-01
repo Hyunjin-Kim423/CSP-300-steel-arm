@@ -23,9 +23,9 @@ public class DebugHud : MonoBehaviour
     static readonly Vector3 ViewOffset = new Vector3(-0.2f, 0.1f, 0.8f); // head space (meters): upper left
     const float AxisLength = 0.12f;
 
-    [Serializable] class Row { public string label; public string state; public string note; }
+    [Serializable] public class Row { public string label; public string state; public string note; }
     [Serializable]
-    class Status
+    public class Status
     {
         public string mode;
         public Row[] rows;
@@ -34,7 +34,23 @@ public class DebugHud : MonoBehaviour
         public float[] robot_p;   // ROS quest_world: position of base_link
         public float[] robot_ax;  // robot +x axis (toward the user side)
         public float[] robot_az;  // robot +z axis (up)
+        // Shown in the wrist menu (Connection / Debug tabs). Empty or null when the dashboard doesn't know.
+        public string quest_serial;   // adb serial of the headset
+        public string arm_hwid;       // USB vendor:product of the arm's serial chip (usbipd --hardware-id), e.g. 1a86:55d3
+        public string[] joint_names;  // from /joint_states (arm_pointer)
+        public float[] joints_deg;    // degrees from the motor center (raw 2048)
+        public float joints_age;      // seconds since the last /joint_states (< 0: none)
+        public int tag_seen;          // camera frames in which apriltag found the tag
+        public int tag_frames;        // camera frames apriltag processed
+        public string lock_state;     // OK when LOCKED
+        public string lock_note;
+        public float[] object_base;   // selected object point sent to the arm, in base_link (m)
     }
+
+    // The latest dashboard status (null: none yet) and whether it is recent. Used by the wrist menu.
+    public static Status Latest => s_Instance != null ? s_Instance.status : null;
+    public static bool LatestFresh => s_Instance != null && s_Instance.Fresh;
+    static DebugHud s_Instance;
 
     GameObject panel;
     TMP_Text text;
@@ -61,6 +77,7 @@ public class DebugHud : MonoBehaviour
 
     void Awake()
     {
+        s_Instance = this;
         BuildPanel();
         gizmoMaterial = new Material(Shader.Find("Sprites/Default")); // same shader as the silhouettes (kept in builds)
         robotGizmo = BuildRobotGizmo();

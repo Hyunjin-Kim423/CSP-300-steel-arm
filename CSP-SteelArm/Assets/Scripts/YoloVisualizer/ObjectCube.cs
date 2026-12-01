@@ -32,6 +32,8 @@ public class ObjectCube
     public readonly int serial;
     public readonly string className;
     public readonly ObjectSilhouette silhouette;
+    readonly Material lineMaterial;
+    ObjectBoxLines box;              // wrist menu > View > Display: cube / box lines instead of the silhouette (made on first use)
     public State state = State.Tentative;
     public DetectionMsg detection;   // latest matched YOLO result (class, score)
     public bool registered;          // listed in yolo_dectection_list.json (has robot actions)
@@ -68,6 +70,7 @@ public class ObjectCube
     {
         this.serial = serial;
         this.className = className;
+        this.lineMaterial = lineMaterial;
         silhouette = new ObjectSilhouette($"YoloObject {className} #{serial}", lineMaterial);
     }
 
@@ -189,14 +192,66 @@ public class ObjectCube
         color.a *= fade;
         float width = highlighted ? normalWidth * HighlightWidth : normalWidth;
         silhouette.Render(drawnAnchor, head, color, width, highlighted ? highlightFill : null, now);
+        AppSettings.ObjectStyle style = AppSettings.Current.objectStyle;
+        if (style == AppSettings.ObjectStyle.Silhouette)
+        {
+            box?.Hide();
+            return;
+        }
+        silhouette.Hide(); // its position stays current (the object menu and the flat box use it)
+        box ??= new ObjectBoxLines($"YoloObject {className} #{serial}", lineMaterial);
+        if (style == AppSettings.ObjectStyle.Cube)
+            box.RenderCube(this, DrawnCenter, color, width);
+        else
+            box.RenderRect(this, head, color, width);
+    }
+
+    // Center of the drawn box (the silhouette anchor is its front face).
+    Vector3 DrawnCenter => drawnAnchor + rotation * Vector3.forward * (size.z * 0.5f);
+
+    // Ray against the drawn box (an oriented box): true and the distance along the ray when it hits.
+    bool BoxHit(Ray ray, out float distance)
+    {
+        distance = 0f;
+        Quaternion inv = Quaternion.Inverse(rotation);
+        Vector3 o = inv * (ray.origin - DrawnCenter), d = inv * ray.direction, h = size * 0.5f;
+        float tMin = 0f, tMax = float.MaxValue;
+        for (int i = 0; i < 3; i++)
+        {
+            if (Mathf.Abs(d[i]) < 1e-6f)
+            {
+                if (Mathf.Abs(o[i]) > h[i])
+                    return false;
+                continue;
+            }
+            float t1 = (-h[i] - o[i]) / d[i], t2 = (h[i] - o[i]) / d[i];
+            if (t1 > t2) (t1, t2) = (t2, t1);
+            tMin = Mathf.Max(tMin, t1);
+            tMax = Mathf.Min(tMax, t2);
+            if (tMin > tMax)
+                return false;
+        }
+        distance = tMin;
+        return true;
     }
 
     // True when the ray hits inside the drawn silhouette; distance along the ray to the hit.
     public bool TryHit(Ray ray, out float distance)
     {
         distance = 0f;
-        return Visible && !Dying && silhouette.TryHit(ray, out distance);
+        if (!Visible || Dying)
+            return false;
+        switch (AppSettings.Current.objectStyle)
+        {
+            case AppSettings.ObjectStyle.Cube: return BoxHit(ray, out distance);
+            case AppSettings.ObjectStyle.Box: return box != null && box.RectHit(ray, out distance);
+            default: return silhouette.TryHit(ray, out distance);
+        }
     }
 
-    public void Destroy() => silhouette.Destroy();
+    public void Destroy()
+    {
+        silhouette.Destroy();
+        box?.Destroy();
+    }
 }

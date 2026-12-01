@@ -20,6 +20,39 @@ public static class Loc
         { "tab.display", new[] { "표시", "Display" } },
         { "tab.advanced", new[] { "고급 · 연결", "Advanced" } },
         { "tab.debug", new[] { "디버그", "Debug" } },
+
+        // wrist menu tabs (SettingsMenu: Connection / Debug / Accessibility / View)
+        { "tab.connection", new[] { "연결", "Connection" } },
+        { "tab.accessibility", new[] { "접근성", "Accessibility" } },
+        { "tab.view", new[] { "뷰", "View" } },
+        { "conn.ros", new[] { "ROS 연결 상태", "ROS connection" } },
+        { "conn.address", new[] { "IP · 포트", "IP · port" } },
+        { "conn.quest", new[] { "VR 기기 시리얼", "Headset serial" } },
+        { "conn.arm", new[] { "로봇 팔 하드웨어 ID", "Arm hardware ID" } },
+        { "dbg.selected", new[] { "선택한 사물 · 위치", "Selected object" } },
+        { "dbg.world", new[] { "월드", "world" } },
+        { "dbg.arm", new[] { "팔 기준", "arm" } },
+        { "dbg.joints", new[] { "실시간 팔 각도", "Arm joint angles" } },
+        { "dbg.joints.none", new[] { "팔 노드가 꺼져 있음", "Arm node is not running" } },
+        { "dbg.tag", new[] { "AprilTag · LOCK", "AprilTag · LOCK" } },
+        { "dbg.tag.count", new[] { "태그 인식 {0} / 처리 {1} 프레임", "tag seen in {0} of {1} frames" } },
+        { "acc.batLog", new[] { ".bat 로그 콘솔", ".bat log console" } },
+        { "acc.batLog.desc", new[] { "PC 대시보드 상태표를 화면에 띄우기", "The PC dashboard's status table in view" } },
+        { "acc.yoloLog", new[] { "YOLO 스캔 로그", "YOLO scan log" } },
+        { "acc.yoloLog.desc", new[] { "앱의 [steelarm] 로그를 화면에 띄우기", "The app's [steelarm] log lines in view" } },
+        { "acc.gizmo", new[] { "기즈모", "Gizmos" } },
+        { "acc.gizmo.desc", new[] { "로봇 위치(LOCK)와 목표 지점 표시", "Robot base (LOCK) and target point" } },
+        { "view.scan", new[] { "스캔 방식", "Scan mode" } },
+        { "view.scan.desc", new[] { "버튼: A / X로 한 번씩 스캔", "Button: A / X scans once" } },
+        { "view.style", new[] { "표시 방식", "Display" } },
+        { "view.style.desc", new[] { "사물 표시 모양", "How objects are drawn" } },
+        { "opt.cube", new[] { "바운딩 큐브", "Bounding cube" } },
+        { "view.scanNow", new[] { "지금 스캔", "Scan now" } },
+        { "view.current", new[] { "현재: {0}", "Current: {0}" } },
+        { "view.menuDistance", new[] { "사물 메뉴 거리", "Object menu distance" } },
+        { "status.noDashboard", new[] { "대시보드 상태 없음", "No dashboard status" } },
+        { "status.unknown", new[] { "알 수 없음", "Unknown" } },
+        { "status.old", new[] { "(오래됨)", "(old)" } },
         { "tab.language", new[] { "언어", "Language" } },
         { "page.advanced", new[] { "고급 · 연결 상태", "Advanced · Connection" } },
 
@@ -101,6 +134,7 @@ public static class Loc
 
         // start
         { "start.hint", new[] { "B 또는 Y를 누르세요", "Press B or Y" } },
+        { "start.hintTap", new[] { "B / Y 또는 누르기", "B / Y or tap" } },
     };
 
     public static bool IsKorean => AppSettings.Current.language == AppSettings.Language.Korean;

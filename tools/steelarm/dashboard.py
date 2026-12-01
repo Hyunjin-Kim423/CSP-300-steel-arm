@@ -29,6 +29,7 @@ REPO = TOOLS.parents[1]
 UNITY_DIR = REPO / "CSP-SteelArm"          # yolov8n-seg.pt lives here (the YOLO launch uses a relative path)
 OBJECT_NODE = TOOLS / "object_target.py"
 RECORD_RANGES = TOOLS / "record_ranges.py"
+MOTOR_CHECK = TOOLS / "motor_check.py"
 # Arm settings, loaded in this order (a later file wins; each file holds only what it changes):
 #   1. ros2_ws/src/arm_pointer/config/params.yaml          TEAM: all values (head mode uses only this)
 #   2. ros2_ws/src/arm_pointer/config/params_object.yaml   TEAM: object modes only (desk-side ready pose)
@@ -43,6 +44,13 @@ LOCAL_OBJECT = LOCAL / "arm_object.yaml"
 LOCAL_ARM = LOCAL / "arm_local.yaml"
 CALIB = LOCAL / "calibration" / "my_follower_arm.json"   # made from the motors by record_ranges.py --from-limits
 USB_ID = "1a86:55d3"
+MOTOR_CHECK_EVERY = 4.0     # seconds between motor pings while the arm program is not running
+
+# Programs this launcher starts. One still running when a new session starts was left over by an earlier session
+# (e.g. its window was closed): it holds port 10000 or the arm's serial port, so the new one fails.
+LEFTOVER_PATTERNS = ("ros_tcp_endpoint", "yolo_bringup", "/yolo_ros/", "steelarm_calibration", "apriltag_node",
+                     "image_proc/rectify_node", "arm_pointer", "object_target.py", "motor_check.py",
+                     "tools/steelarm/dashboard.py")
 
 MODES = {
     "1": ("head", False, "Follow the headset"),
@@ -150,6 +158,9 @@ class RosMonitor:
         self.times = {k: deque(maxlen=200) for k in ("head", "camera", "yolo")}
         self.target = None          # (x, y, z, time)
         self.object = None
+        self.joints = None          # (names, degrees, time) from /joint_states (arm_pointer)
+        self.tag_seen = 0           # apriltag: camera frames with a detection / frames processed
+        self.tag_frames = 0
         n = self.node
         # Status for the app HUD (std_msgs/String with JSON). The app only displays it.
         from std_msgs.msg import String
@@ -163,12 +174,27 @@ class RosMonitor:
         n.create_subscription(CameraInfo, "/quest/camera/camera_info", lambda m: self.times["camera"].append(now()), qos_profile_sensor_data)
         n.create_subscription(PointStamped, "/target_point", lambda m: setattr(self, "target", (m.point.x, m.point.y, m.point.z, now())), 10)
         n.create_subscription(PointStamped, "/object_target_point", lambda m: setattr(self, "object", (m.point.x, m.point.y, m.point.z, now())), 10)
+        from sensor_msgs.msg import JointState
+        n.create_subscription(JointState, "/joint_states", self._on_joints, 10)
+        try:
+            from apriltag_msgs.msg import AprilTagDetectionArray
+            n.create_subscription(AprilTagDetectionArray, "/detections", self._on_tags, qos_profile_sensor_data)
+        except Exception:
+            pass
         try:
             from yolo_msgs.msg import DetectionArray
             n.create_subscription(DetectionArray, "/yolo/detections", lambda m: self.times["yolo"].append(now()), qos_profile_sensor_data)
         except Exception:
             pass
         threading.Thread(target=self._spin, daemon=True).start()
+
+    def _on_joints(self, m):
+        self.joints = (list(m.name), [math.degrees(p) for p in m.position], now())
+
+    def _on_tags(self, m):
+        self.tag_frames += 1
+        if len(m.detections) > 0:
+            self.tag_seen += 1
 
     def _spin(self):
         try:
@@ -222,6 +248,10 @@ class Dashboard:
         self.calib_note = ""
         self.calib_tried_port = None
         self.adb = {"state": "--", "note": "checking"}
+        self.quest_serial = ""
+        self.motors = {"state": "--", "note": "waiting for the arm USB port"}
+        self.port_lock = threading.Lock()   # the motor ping and the arm program never use the serial port together
+        self.terminal_gone = False
         self.adb_done_serials = set()
         self.lock = {"state": "WAIT", "note": "waiting for camera frames", "last_progress": None}
         self.arm = {"note": "", "torque": False, "last": ""}
@@ -288,8 +318,10 @@ class Dashboard:
                 self.port, self.usb_note = port, os.path.realpath(port)
                 if not CALIB.exists() and self.calib_tried_port != port:
                     self.make_calibration(port)
+                self.check_motors(port)
             else:
                 self.port = None
+                self.motors = {"state": "--", "note": "waiting for the arm USB port"}
                 if not shutil.which("usbipd.exe"):
                     self.usb_note = "no port, and usbipd.exe is not reachable: in PowerShell run  usbipd attach --wsl --hardware-id " + USB_ID
                 elif now() - tried > 8:
@@ -305,6 +337,35 @@ class Dashboard:
                     except Exception as e:
                         self.usb_note = f"usbipd error: {e}"[:90]
             time.sleep(1.0)
+
+    def check_motors(self, port):
+        """Ping the motors (read-only) while the arm program is not running: USB can be there with the motors off."""
+        arm = self.procs.get("arm")
+        if arm and arm.running:
+            self.motors = {"state": "OK", "note": "in use by the arm program"}
+            return
+        if self.stopping or now() - getattr(self, "_last_motor_check", -99.0) < MOTOR_CHECK_EVERY:
+            return
+        self._last_motor_check = now()
+        with self.port_lock:
+            arm = self.procs.get("arm")
+            if arm and arm.running:
+                return
+            try:
+                r = subprocess.run(["python3", MOTOR_CHECK, "--port", port], capture_output=True, text=True, timeout=10)
+                out = (r.stdout.strip().splitlines() or [r.stderr.strip()[-80:] or "no output"])[-1]
+            except Exception as e:
+                self.motors = {"state": "FAIL", "note": f"motor check failed: {e}"[:90]}
+                return
+        before = self.motors["state"]
+        if r.returncode == 0:
+            self.motors = {"state": "OK", "note": "all 6 motors answer"}
+        elif "none" in out:
+            self.motors = {"state": "FAIL", "note": "no motor answers: motor power off or the emergency stop pressed?"}
+        else:
+            self.motors = {"state": "FAIL", "note": f"only some motors answer ({out}): check the motor cables"}
+        if self.motors["state"] != before and before != "--":
+            self.event(f"motors: {self.motors['note']}")
 
     def make_calibration(self, port):
         """First run on a PC: read the arm's calibration from the motors (read-only) into local/calibration/."""
@@ -322,6 +383,35 @@ class Dashboard:
                 self.calib_note = (last[-1][4:] if last else "failed") + " -> fix it, then unplug/replug the arm USB"
         except Exception as e:
             self.calib_note = f"calibration read failed: {e}"[:90]
+
+    @staticmethod
+    def usb_hwid(port):
+        """vendor:product of the USB device behind a tty (the id 'usbipd attach --hardware-id' uses), e.g. 1a86:55d3."""
+        try:
+            name = os.path.basename(os.path.realpath(port))
+            iface = os.path.realpath(f"/sys/class/tty/{name}/device")
+            for d in (iface, os.path.dirname(iface)):
+                v, p = os.path.join(d, "idVendor"), os.path.join(d, "idProduct")
+                if os.path.exists(v) and os.path.exists(p):
+                    return f"{open(v).read().strip()}:{open(p).read().strip()}"
+        except Exception:
+            pass
+        return USB_ID if port and "1a86" in port else ""
+
+    @staticmethod
+    def usb_serial(port):
+        """USB serial number of the chip behind a tty (sysfs), e.g. 5A7C122241. Empty if unknown."""
+        try:
+            name = os.path.basename(os.path.realpath(port))
+            iface = os.path.realpath(f"/sys/class/tty/{name}/device")
+            for d in (iface, os.path.dirname(iface)):
+                f = os.path.join(d, "serial")
+                if os.path.exists(f):
+                    return open(f).read().strip()
+        except Exception:
+            pass
+        m = re.search(r"_([0-9A-Za-z]+)-if\d+", port or "")
+        return m.group(1) if m else ""
 
     @staticmethod
     def find_port():
@@ -347,6 +437,7 @@ class Dashboard:
                                 (" and allow USB debugging in the headset" if bad else "")}
                 else:
                     serial = devs[0]
+                    self.quest_serial = serial
                     rev = subprocess.run(["adb.exe", "reverse", "--list"], capture_output=True, text=True, timeout=10).stdout
                     if "tcp:10000" not in rev:
                         subprocess.run(["adb.exe", "reverse", "tcp:10000", "tcp:10000"], capture_output=True, timeout=10)
@@ -375,7 +466,8 @@ class Dashboard:
         self.add("endpoint", ["ros2", "run", "ros_tcp_endpoint", "default_server_endpoint", "--ros-args", "-p", "ROS_IP:=0.0.0.0"])
         time.sleep(2)
         self.add("yolo", ["ros2", "launch", "yolo_bringup", "yolo.launch.py", "model:=yolov8n-seg.pt", "retina_masks:=True",
-                          "threshold:=0.3", "input_image_topic:=/quest/camera/image_raw"], cwd=UNITY_DIR)
+                          "threshold:=0.3", "input_image_topic:=/quest/camera/image_raw",
+                          "use_debug:=False"], cwd=UNITY_DIR)   # debug_node only draws images, and crashes (cv_bridge)
         self.add("head_target", ["ros2", "launch", "steelarm_calibration", "head_target.launch.py", "alignment:=tag_once"],
                  parse=self.parse_lock)
         if self.kind == "object":
@@ -434,6 +526,8 @@ class Dashboard:
             reasons.append("no arm USB port")
         if self.files_state():
             reasons.append("missing files")
+        if self.motors["state"] == "FAIL":
+            reasons.append(self.motors["note"])
         if not self.dry:
             if self.lock["state"] != "OK":
                 reasons.append("not LOCKED yet")
@@ -448,7 +542,8 @@ class Dashboard:
         files = [Path(c).name if "/local/" not in str(c) else "local/" + Path(c).name
                  for i, c in enumerate(cmd) if i and cmd[i - 1] == "--params-file"]
         self.event("arm settings (later wins): " + " -> ".join(files))
-        self.add("arm", cmd, parse=self.parse_arm)
+        with self.port_lock:     # waits for a motor ping in progress (< 1 s)
+            self.add("arm", cmd, parse=self.parse_arm)
 
     def shutdown(self):
         if self.stopping:
@@ -479,6 +574,7 @@ class Dashboard:
         R = []
         missing = self.files_state()
         R.append(("Arm USB", "OK" if self.port else "TODO", self.port and f"{self.port.split('/')[-1]} -> {self.usb_note}" or self.usb_note))
+        R.append(("Motors", self.motors["state"], self.motors["note"]))
         R.append(("Headset (adb)", self.adb["state"], self.adb["note"]))
         extras = [n for f, n in ((LOCAL_OBJECT, "local/arm_object.yaml"), (LOCAL_ARM, "local/arm_local.yaml"))
                   if f.exists() and (self.kind == "object" or f is LOCAL_ARM)]
@@ -537,9 +633,16 @@ class Dashboard:
         first = p.errors[0] if p.errors else None
         return (label, "FAIL", f"exited (code {p.exit_code}) -> {p.where(first)}")
 
+    def hangup(self):
+        """The terminal window was closed: still stop everything properly (arm first), just without a screen."""
+        self.terminal_gone = True
+        self.shutdown()
+
     def draw(self):
         for p in self.procs.values():
             p.read_new()
+        if self.terminal_gone:
+            return
         if self.dry and not self.stopping and "arm" not in self.procs and self.port and not self.files_state():
             self.try_start_arm(auto=True)
         mode = f"{self.mode_text}"
@@ -572,6 +675,19 @@ class Dashboard:
                    "rows": [{"label": l, "state": st, "note": str(n)} for l, st, n in rows],
                    "errors": [f"{p.where(e)}  {e[1][:60]}" for p, e in errs[-3:]],
                    "has_robot": False}
+        # Values for the app's wrist menu (Connection / Debug tabs).
+        payload.update(quest_serial=self.quest_serial if self.adb["state"] == "OK" else "",
+                       arm_hwid=self.usb_hwid(self.port) if self.port else "",
+                       tag_seen=self.ros.tag_seen, tag_frames=self.ros.tag_frames,
+                       lock_state=self.lock["state"], lock_note=self.lock["note"])
+        j = self.ros.joints
+        if j:
+            payload.update(joint_names=j[0], joints_deg=[round(d, 1) for d in j[1]], joints_age=round(now() - j[2], 1))
+        else:
+            payload.update(joints_age=-1.0)
+        o = self.ros.object
+        if o and now() - o[3] < 2.0:
+            payload.update(object_base=[round(v, 3) for v in o[:3]])
         pose = self.ros.robot_pose() if self.lock["state"] == "OK" else None
         if pose:
             payload.update(has_robot=True, robot_p=pose[0], robot_ax=pose[1], robot_az=pose[2])
@@ -592,6 +708,8 @@ class Dashboard:
         try:
             while not self.quit:
                 self.draw()
+                if self.terminal_gone:
+                    break
                 if select.select([sys.stdin], [], [], 0.5)[0]:
                     k = sys.stdin.read(1).lower()
                     if k == "y" and not self.dry:
@@ -603,9 +721,13 @@ class Dashboard:
         finally:
             if not self.stopping:
                 self.shutdown()
-            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+            try:
+                termios.tcsetattr(fd, termios.TCSADRAIN, old)
+            except Exception:
+                pass            # the terminal is gone
             self.ros.close()
-            self.summary()
+            if not self.terminal_gone:
+                self.summary()
 
     def summary(self):
         print("\nStopped. Logs:", self.logdir)
@@ -613,6 +735,72 @@ class Dashboard:
             p.read_new()
             if p.errors:
                 print(f"  {p.name}: first error at {p.where(p.errors[0])}")
+
+
+def find_leftovers():
+    """Programs of this launcher that are still running (from an earlier session): [(pid, command line)]."""
+    mine = {os.getpid(), os.getppid()}
+    hits = []
+    for d in os.listdir("/proc"):
+        if not d.isdigit() or int(d) in mine:
+            continue
+        try:
+            cmd = open(f"/proc/{d}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+        except OSError:
+            continue
+        if cmd and any(p in cmd for p in LEFTOVER_PATTERNS):
+            hits.append((int(d), cmd))
+    return hits
+
+
+def port_in_use(port):
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("0.0.0.0", port))
+        return False
+    except OSError:
+        return True
+    finally:
+        s.close()
+
+
+def stop_leftovers():
+    """Offer to stop programs left over by an earlier session. Returns False to quit."""
+    hits = find_leftovers()
+    if hits:
+        print(f"{YELLOW}{BOLD}Programs from an earlier session are still running{RESET} (its window was probably closed):")
+        for pid, cmd in hits[:12]:
+            print(f"  {pid:>7}  {cmd[:110]}")
+        if len(hits) > 12:
+            print(f"  ... and {len(hits) - 12} more")
+        print("They hold port 10000 / the arm's serial port, so this session would fail.")
+        k = input("Stop them now? [Enter] = yes, n = no (continue anyway), q = quit: ").strip().lower()
+        if k == "q":
+            return False
+        if k != "n":
+            for pid, _ in hits:
+                try:
+                    os.kill(pid, signal.SIGINT)   # the arm program folds the arm and turns the torque off first
+                except ProcessLookupError:
+                    pass
+            print("Stopping (the arm may first return to its start pose) ...")
+            end = now() + 15
+            while now() < end and any(os.path.exists(f"/proc/{pid}") for pid, _ in hits):
+                time.sleep(0.3)
+            for pid, _ in hits:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            time.sleep(0.5)
+            print(f"{GREEN}Stopped.{RESET}\n")
+    if port_in_use(10000):
+        print(f"{RED}Port 10000 is still in use{RESET} by another program: the ROS endpoint will fail.")
+        print("  Find it with:  ss -ltnp 'sport = :10000'    or restart WSL (PowerShell: wsl --shutdown).")
+        if input("Continue anyway? [y/N]: ").strip().lower() != "y":
+            return False
+    return True
 
 
 def choose_mode():
@@ -631,9 +819,12 @@ def main():
     if os.environ.get("CONDA_DEFAULT_ENV") not in (None, "", "base"):
         print("!!! a conda env is active. Run 'conda deactivate' and start again.")
         return 1
+    if not stop_leftovers():
+        return 1
     key = choose_mode()
     dash = Dashboard(key)
     signal.signal(signal.SIGTERM, lambda *a: dash.shutdown())
+    signal.signal(signal.SIGHUP, lambda *a: dash.hangup())   # the window was closed
     try:
         dash.run()
     except Exception:

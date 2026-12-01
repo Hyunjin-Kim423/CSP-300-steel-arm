@@ -13,3 +13,15 @@ MonoBehaviour:
   m_Name: SteelArmUIAssets
   m_EditorClassIdentifier: Assembly-CSharp::SteelArmUIAssets
   settingsMenuPrefab: {fileID: 736045888756312947, guid: b1ef39f211ff09e4883ca6f5165e6a2f, type: 3}
+  round: {fileID: 21300000, guid: 65d31ca9600c4654e886aa7bab36e94b, type: 3}
+  roundOutline: {fileID: 21300000, guid: 58bc8d49e10d1bc40813d8974b8b3a5c, type: 3}
+  circle: {fileID: 21300000, guid: 79dfa83adcf72d541946168c849ba331, type: 3}
+  tabIcons:
+  - {fileID: 628267587, guid: 947058cdb6ae2458cb36de45bfc27b62, type: 3}
+  - {fileID: 307349443, guid: 947058cdb6ae2458cb36de45bfc27b62, type: 3}
+  - {fileID: -1589608715, guid: 947058cdb6ae2458cb36de45bfc27b62, type: 3}
+  - {fileID: 2024363298, guid: 1d2df6008e6c14675944d01e91abb3e1, type: 3}
+  styleIcons:
+  - {fileID: 21300000, guid: c2061b1693e64703bbfb07ea5e5c9659, type: 3}
+  - {fileID: 21300000, guid: 4ae6a0a7d39c4812a7da3a45853bd26f, type: 3}
+  - {fileID: 21300000, guid: 5b00f7ed538b4a7a8ce84ce56f78319a, type: 3}

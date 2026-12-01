@@ -16,6 +16,9 @@ start_steelarm.bat (Windows)
             └─ arm           arm_pointer pointer_node    (after [Y], or at once in dry-run modes)
        background: usbipd attach (arm USB), adb reverse + keep the headset awake,
                    first-run arm calibration (record_ranges.py --from-limits, read-only)
+                   motor ping while the arm program is off (motor_check.py, read-only)
+       at start:   offers to stop programs left over by an earlier session (window closed); closing the
+                   window now also stops everything properly (arm first)
        publishes:  /steelarm/status  (std_msgs/String, JSON, 2 Hz) -> the app's Debug HUD
 ```
 
@@ -29,6 +32,7 @@ Every program logs to `local/logs/session_<date>/<name>.log`. When one fails, it
 | `steelarm.sh`, `ros_env.sh` | WSL entry point; ROS environment shared by all tools |
 | `object_target.py` | Selected object (app) -> robot frame -> `/object_target_point` |
 | `record_ranges.py` | Arm calibration from the motors, read-only (`--from-limits`; the dashboard runs it on first use) |
+| `motor_check.py` | Do the motors answer? Read-only ping of IDs 1..6 (the dashboard's Motors row, while the arm program is off) |
 | `record_pose.py` | Records a ready pose by hand, read-only (`--shared` writes the team file) |
 | `capture_frames.py/.sh` | Camera check for the AprilTag: saves frames, tests them for the tag |
 | `setup_wsl.sh` | Installs/builds everything in WSL |

@@ -6,11 +6,12 @@ using UnityEngine.InputSystem;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.UI;
 
-// One hand's controller as used by the YOLO visualizer:
-//   trigger           -> select the pointed object (opens its menu)
-//   primary (A / X)   -> scan
-//   aim ray           -> what the controller points at
+// One hand as used by the YOLO visualizer, with a controller or with hand tracking:
+//   trigger / pinch   -> select the pointed object (opens its menu). Pinch = thumb and index finger together.
+//   primary (A / X)   -> scan (controller only; with hands: wrist menu > View > Scan now)
+//   aim ray           -> what the controller / hand points at
 //   IsPointingAtUI()  -> the hand's XRI ray is on a UI element (e.g. the object menu), so it should not pick objects
+// Hands come from the Meta Hand Tracking Aim feature (OpenXR, enabled in the project): its aim pose and index pinch.
 public class ControllerInput : IDisposable
 {
     public readonly InteractorHandedness handedness;
@@ -19,6 +20,15 @@ public class ControllerInput : IDisposable
     readonly InputAction scanButton;
     readonly InputAction position;
     readonly InputAction rotation;
+    readonly InputAction controllerTracked;
+    readonly InputAction pinch;
+    readonly InputAction handPosition;
+    readonly InputAction handRotation;
+    readonly InputAction handFlags;
+
+    // MetaAimFlags (com.unity.xr.hands): the aim pose is valid / the hand is doing the system gesture (palm up + pinch).
+    const int AimValid = 1 << 1;
+    const int AimSystemGesture = 1 << 6;
     readonly List<XRBaseInteractor> uiInteractors = new List<XRBaseInteractor>();
 
     // hand: "RightHand" or "LeftHand" (Input System usage)
@@ -29,23 +39,41 @@ public class ControllerInput : IDisposable
         scanButton = new InputAction(type: InputActionType.Button, binding: $"<XRController>{{{hand}}}/{{PrimaryButton}}");
         position = new InputAction(binding: $"<XRController>{{{hand}}}/pointerPosition");
         rotation = new InputAction(binding: $"<XRController>{{{hand}}}/pointerRotation");
-        trigger.Enable();
-        scanButton.Enable();
-        position.Enable();
-        rotation.Enable();
+        controllerTracked = new InputAction(binding: $"<XRController>{{{hand}}}/isTracked");
+        pinch = new InputAction(type: InputActionType.Button, binding: $"<MetaAimHand>{{{hand}}}/indexPressed");
+        handPosition = new InputAction(binding: $"<MetaAimHand>{{{hand}}}/devicePosition");
+        handRotation = new InputAction(binding: $"<MetaAimHand>{{{hand}}}/deviceRotation");
+        handFlags = new InputAction(binding: $"<MetaAimHand>{{{hand}}}/aimFlags");
+        foreach (InputAction a in All)
+            a.Enable();
         FindUIInteractors();
     }
 
-    public bool SelectPressed => trigger.WasPressedThisFrame();
+    InputAction[] All => new[] { trigger, scanButton, position, rotation, controllerTracked, pinch, handPosition, handRotation, handFlags };
+
+    // Hand tracking is in use for this hand: no tracked controller, and a valid hand aim (not the system gesture).
+    public bool UsingHand
+    {
+        get
+        {
+            if (controllerTracked.ReadValue<float>() > 0.5f)
+                return false;
+            int flags = handFlags.ReadValue<int>();
+            return (flags & AimValid) != 0 && (flags & AimSystemGesture) == 0;
+        }
+    }
+
+    public bool SelectPressed => trigger.WasPressedThisFrame() || (pinch.WasPressedThisFrame() && UsingHand);
     public bool ScanPressed => scanButton.WasPressedThisFrame();
 
     public Ray AimRay(XROrigin origin)
     {
-        // Controller poses are reported in tracking space, relative to the XR Origin's camera offset.
+        // Controller and hand poses are reported in tracking space, relative to the XR Origin's camera offset.
+        bool hand = UsingHand;
+        Vector3 p = hand ? handPosition.ReadValue<Vector3>() : position.ReadValue<Vector3>();
+        Quaternion r = hand ? handRotation.ReadValue<Quaternion>() : rotation.ReadValue<Quaternion>();
         Transform trackingSpace = origin.CameraFloorOffsetObject.transform;
-        Vector3 worldPosition = trackingSpace.TransformPoint(position.ReadValue<Vector3>());
-        Quaternion worldRotation = trackingSpace.rotation * rotation.ReadValue<Quaternion>();
-        return new Ray(worldPosition, worldRotation * Vector3.forward);
+        return new Ray(trackingSpace.TransformPoint(p), trackingSpace.rotation * r * Vector3.forward);
     }
 
     // True when an active XRI interactor of this hand currently has its ray on a UI element.
@@ -75,9 +103,7 @@ public class ControllerInput : IDisposable
 
     public void Dispose()
     {
-        trigger.Dispose();
-        scanButton.Dispose();
-        position.Dispose();
-        rotation.Dispose();
+        foreach (InputAction a in All)
+            a.Dispose();
     }
 }
