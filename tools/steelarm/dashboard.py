@@ -30,6 +30,7 @@ UNITY_DIR = REPO / "CSP-SteelArm"          # yolov8n-seg.pt lives here (the YOLO
 OBJECT_NODE = TOOLS / "object_target.py"
 RECORD_RANGES = TOOLS / "record_ranges.py"
 MOTOR_CHECK = TOOLS / "motor_check.py"
+MANUAL_NODE = TOOLS / "manual_arm.py"
 # Arm settings, loaded in this order (a later file wins; each file holds only what it changes):
 #   1. ros2_ws/src/arm_pointer/config/params.yaml          TEAM: all values (head mode uses only this)
 #   2. ros2_ws/src/arm_pointer/config/params_object.yaml   TEAM: object modes only (desk-side ready pose)
@@ -49,7 +50,7 @@ MOTOR_CHECK_EVERY = 4.0     # seconds between motor pings while the arm program 
 # Programs this launcher starts. One still running when a new session starts was left over by an earlier session
 # (e.g. its window was closed): it holds port 10000 or the arm's serial port, so the new one fails.
 LEFTOVER_PATTERNS = ("ros_tcp_endpoint", "yolo_bringup", "/yolo_ros/", "steelarm_calibration", "apriltag_node",
-                     "image_proc/rectify_node", "arm_pointer", "object_target.py", "motor_check.py",
+                     "image_proc/rectify_node", "arm_pointer", "object_target.py", "motor_check.py", "manual_arm.py",
                      "tools/steelarm/dashboard.py")
 
 MODES = {
@@ -57,6 +58,8 @@ MODES = {
     "2": ("object", False, "Point at the selected object"),
     "3": ("head", True, "Check only: follow the headset, DRY RUN (arm never moves)"),
     "4": ("object", True, "Check only: point at objects, DRY RUN (arm never moves)"),
+    "5": ("manual", False, "Manual control from the app (wrist menu > Debug > Manual control)"),
+    "6": ("manual", True, "Check only: manual control, DRY RUN (arm never moves; the app panel still works)"),
 }
 
 # ---------------------------------------------------------------- terminal helpers
@@ -88,6 +91,10 @@ class Proc:
 
     def start(self):
         env = dict(os.environ, PYTHONUNBUFFERED="1", RCUTILS_COLORIZED_OUTPUT="0", RCUTILS_LOGGING_BUFFERED_STREAM="0")
+        # A restart appends to the same log: read only what this run writes (no old LOCKED line parsed again).
+        if self.log.exists():
+            data = self.log.read_bytes()
+            self.offset, self.lineno = len(data), data.count(b"\n")
         f = open(self.log, "ab")
         f.write(f"$ {' '.join(map(str, self.cmd))}\n".encode())
         f.flush()
@@ -161,11 +168,15 @@ class RosMonitor:
         self.joints = None          # (names, degrees, time) from /joint_states (arm_pointer)
         self.tag_seen = 0           # apriltag: camera frames with a detection / frames processed
         self.tag_frames = 0
+        self.tag_last = None        # time of the last frame with a detection
         n = self.node
         # Status for the app HUD (std_msgs/String with JSON). The app only displays it.
         from std_msgs.msg import String
         self.String = String
         self.status_pub = n.create_publisher(String, "/steelarm/status", 10)
+        # Commands from the app (std_msgs/String with JSON, e.g. {"cmd": "rescan_tag"}); handled by the dashboard loop.
+        self.commands = deque(maxlen=10)
+        n.create_subscription(String, "/steelarm/command", self._on_command, 10)
         # TF, to send where the robot base is after LOCK (robot gizmo in the app).
         from tf2_ros import Buffer, TransformListener
         self.tf = Buffer()
@@ -191,10 +202,19 @@ class RosMonitor:
     def _on_joints(self, m):
         self.joints = (list(m.name), [math.degrees(p) for p in m.position], now())
 
+    def _on_command(self, m):
+        try:
+            cmd = json.loads(m.data).get("cmd")
+        except Exception:
+            cmd = None
+        if cmd:
+            self.commands.append(cmd)
+
     def _on_tags(self, m):
         self.tag_frames += 1
         if len(m.detections) > 0:
             self.tag_seen += 1
+            self.tag_last = now()
 
     def _spin(self):
         try:
@@ -253,11 +273,14 @@ class Dashboard:
         self.port_lock = threading.Lock()   # the motor ping and the arm program never use the serial port together
         self.terminal_gone = False
         self.adb_done_serials = set()
-        self.lock = {"state": "WAIT", "note": "waiting for camera frames", "last_progress": None}
+        self.lock = {"state": "WAIT", "note": "waiting for camera frames", "last_progress": None,
+                     "progress": "", "rejected": 0, "disagree": False, "spread": ""}   # details for the app
         self.arm = {"note": "", "torque": False, "last": ""}
         self.object_note = ""
+        self.manual_note = "open the app: wrist menu > Debug > Manual control"
         self.quit = False
         self.arm_requested = False
+        self.rescanning = False
         self.stopping = False
         self.procs = {}
         self.ros = None
@@ -271,16 +294,26 @@ class Dashboard:
     def parse_lock(self, line):
         m = re.search(r"collecting samples (\d+)/(\d+)", line)
         if "LOCKED" in line:
-            spread = re.search(r"spread ([\d.]+ cm / [\d.]+ deg)", line)
-            self.lock.update(state="OK", note="LOCKED" + (f" (spread {spread.group(1)})" if spread else ""))
+            spread = re.search(r"spread ([\d.]+) cm / ([\d.]+) deg", line)
+            self.lock.update(state="OK", note="LOCKED" + (f" (spread {spread.group(1)} cm / {spread.group(2)} deg)" if spread else ""),
+                             spread=f"{spread.group(1)}cm / {spread.group(2)}" if spread else "", disagree=False)
             self.event("LOCKED: headset and robot coordinates aligned")
         elif m:
+            rejected = re.search(r"\((\d+) tilted", line)
             self.lock.update(state="TODO", note=f"collecting {m.group(1)}/{m.group(2)}: keep looking at the tag, hold still",
-                             last_progress=now())
+                             last_progress=now(), progress=f"{m.group(1)}/{m.group(2)}",
+                             rejected=int(rejected.group(1)) if rejected else 0, disagree=False)
         elif "samples disagree" in line:
-            self.lock.update(state="TODO", note="samples disagree: hold the headset still", last_progress=now())
+            agree = re.search(r"(\d+)/(\d+) agree", line)   # the app's gauge shows how many samples agree
+            self.lock.update(state="TODO", note="samples disagree: hold the headset still", last_progress=now(), disagree=True,
+                             progress=f"{agree.group(1)}/{agree.group(2)}" if agree else self.lock["progress"])
 
     def parse_arm(self, line):
+        if "manual panel connected" in line:
+            self.manual_note = "panel connected: the arm follows the app's manual panel"
+            self.event("manual panel connected")
+        elif "no message from the manual panel" in line:
+            self.manual_note = "open the app: wrist menu > Debug > Manual control (arm holds its pose)"
         if "Torque ENABLED" in line:
             self.arm["torque"] = True
             self.event("arm torque ON")
@@ -468,12 +501,46 @@ class Dashboard:
         self.add("yolo", ["ros2", "launch", "yolo_bringup", "yolo.launch.py", "model:=yolov8n-seg.pt", "retina_masks:=True",
                           "threshold:=0.3", "input_image_topic:=/quest/camera/image_raw",
                           "use_debug:=False"], cwd=UNITY_DIR)   # debug_node only draws images, and crashes (cv_bridge)
-        self.add("head_target", ["ros2", "launch", "steelarm_calibration", "head_target.launch.py", "alignment:=tag_once"],
-                 parse=self.parse_lock)
+        self.start_head_target()
         if self.kind == "object":
             self.add("object_target", ["python3", OBJECT_NODE], parse=self.parse_object)
 
+    def start_head_target(self):
+        self.add("head_target", ["ros2", "launch", "steelarm_calibration", "head_target.launch.py", "alignment:=tag_once"],
+                 parse=self.parse_lock)
+
+    def rescan_tag(self):
+        """AprilTag LOCK again (app: Connection > Re-scan AprilTag, or [R] here). Restarts head_target (tag_align_once
+        locks once and stops). The old alignment stays in TF until the new LOCK replaces it."""
+        if self.rescanning or self.stopping:
+            return
+        self.rescanning = True
+        self.event("re-scan AprilTag: restarting head_target, look at the tag")
+
+        def work():
+            try:
+                old = self.procs.get("head_target")
+                if old:
+                    old.stop(signal.SIGINT)
+                    end = now() + 6
+                    while old.running and now() < end:
+                        time.sleep(0.2)
+                    old.stop(signal.SIGKILL)
+                self.lock.update(state="WAIT", note="re-scan: waiting for camera frames", last_progress=None,
+                                 progress="", rejected=0, disagree=False, spread="")
+                if self.ros:
+                    self.ros.tag_seen = self.ros.tag_frames = 0
+                    self.ros.tag_last = None
+                if not self.stopping:
+                    self.start_head_target()
+            finally:
+                self.rescanning = False
+
+        threading.Thread(target=work, daemon=True).start()
+
     def arm_cmd(self):
+        if self.kind == "manual":   # tools/steelarm/manual_arm.py instead of arm_pointer (one program uses the arm)
+            return ["python3", MANUAL_NODE, "--port", self.port] + (["--dry"] if self.dry else [])
         cmd = ["ros2", "run", "arm_pointer", "pointer_node", "--ros-args", "--params-file", PARAMS]
         if self.kind == "object":
             cmd += ["--params-file", PARAMS_OBJECT]
@@ -501,6 +568,11 @@ class Dashboard:
 
     def target_state(self):
         """(state, note, ok_for_arm)"""
+        if self.kind == "manual":   # no target and no LOCK needed: the app's manual panel sends the joints
+            arm = self.procs.get("arm")
+            if not (arm and arm.running):
+                return "--", "starts with the arm", True
+            return ("OK" if self.manual_note.startswith("panel connected") else "TODO"), self.manual_note, True
         if self.lock["state"] != "OK":
             return "--", "waiting for LOCK", False
         if self.kind == "head":
@@ -528,7 +600,7 @@ class Dashboard:
             reasons.append("missing files")
         if self.motors["state"] == "FAIL":
             reasons.append(self.motors["note"])
-        if not self.dry:
+        if not self.dry and self.kind != "manual":
             if self.lock["state"] != "OK":
                 reasons.append("not LOCKED yet")
             ts, tnote, ok = self.target_state()
@@ -592,7 +664,9 @@ class Dashboard:
         R.append(self.proc_row("YOLO", "yolo", f"running, results {yolo:.1f} Hz" if yolo else "running (no results yet: needs camera frames)"))
         # LOCK
         hp = self.procs.get("head_target")
-        if hp and not hp.running:
+        if self.rescanning:
+            R.append(("LOCK", "TODO", "re-scan: restarting head_target ..."))
+        elif hp and not hp.running:
             R.append(self.proc_row("LOCK", "head_target", ""))
         else:
             st, note = self.lock["state"], self.lock["note"]
@@ -604,7 +678,7 @@ class Dashboard:
                         note += "  (no detection yet: is the tag covered, e.g. by a cable? enough light?)"
             R.append(("LOCK", st, note))
         ts, tnote, _ = self.target_state()
-        R.append(("Target" if self.kind == "head" else "Object", ts, tnote))
+        R.append(({"head": "Target", "object": "Object"}.get(self.kind, "Manual"), ts, tnote))
         # arm
         arm = self.procs.get("arm")
         if arm and arm.running:
@@ -615,8 +689,9 @@ class Dashboard:
         elif self.dry:
             R.append(("Arm", "WAIT", "dry run starts when the arm USB port is found"))
         else:
-            ready = self.port and not missing and self.lock["state"] == "OK"
-            R.append(("Arm", "TODO" if ready else "--", "press [Y] to enable torque and start" if ready else "waits for USB + files + LOCK"))
+            ready = self.port and not missing and (self.lock["state"] == "OK" or self.kind == "manual")
+            R.append(("Arm", "TODO" if ready else "--", "press [Y] to enable torque and start" if ready else
+                      "waits for USB + files" + ("" if self.kind == "manual" else " + LOCK")))
         return R
 
     def proc_row(self, label, name, ok_note):
@@ -661,7 +736,8 @@ class Dashboard:
         out.append(" Events:")
         out += [f"   {e}" for e in self.events]
         out.append("-" * 100)
-        keys = "[Q] / Ctrl+C quit" if self.dry else "[Y] start the arm   [Q] / Ctrl+C quit (the arm folds first)"
+        keys = ("[R] re-scan tag   [Q] / Ctrl+C quit" if self.dry else
+                "[Y] start the arm   [R] re-scan tag   [Q] / Ctrl+C quit (the arm folds first)")
         out.append(f" {keys}      logs: {self.logdir.relative_to(REPO)}/")
         sys.stdout.write("\033[H\033[2J" + "\n".join(out) + "\n")
         sys.stdout.flush()
@@ -679,7 +755,10 @@ class Dashboard:
         payload.update(quest_serial=self.quest_serial if self.adb["state"] == "OK" else "",
                        arm_hwid=self.usb_hwid(self.port) if self.port else "",
                        tag_seen=self.ros.tag_seen, tag_frames=self.ros.tag_frames,
-                       lock_state=self.lock["state"], lock_note=self.lock["note"])
+                       lock_state=self.lock["state"], lock_note=self.lock["note"],
+                       lock_progress=self.lock["progress"], lock_rejected=self.lock["rejected"],
+                       lock_disagree=self.lock["disagree"], lock_spread=self.lock["spread"],
+                       tag_age=round(now() - self.ros.tag_last, 1) if self.ros.tag_last else -1.0)
         j = self.ros.joints
         if j:
             payload.update(joint_names=j[0], joints_deg=[round(d, 1) for d in j[1]], joints_age=round(now() - j[2], 1))
@@ -707,6 +786,9 @@ class Dashboard:
         tty.setcbreak(fd)
         try:
             while not self.quit:
+                while self.ros.commands:
+                    if self.ros.commands.popleft() == "rescan_tag":
+                        self.rescan_tag()
                 self.draw()
                 if self.terminal_gone:
                     break
@@ -714,6 +796,8 @@ class Dashboard:
                     k = sys.stdin.read(1).lower()
                     if k == "y" and not self.dry:
                         self.try_start_arm()
+                    elif k == "r":
+                        self.rescan_tag()
                     elif k == "q":
                         self.shutdown()
         except KeyboardInterrupt:
@@ -810,7 +894,7 @@ def choose_mode():
     for k, (_, _, text) in MODES.items():
         print(f"  {k}  {text}")
     while True:
-        k = input("\nChoose a mode [1-4]: ").strip()
+        k = input(f"\nChoose a mode [1-{len(MODES)}]: ").strip()
         if k in MODES:
             return k
 

@@ -44,6 +44,11 @@ public class DebugHud : MonoBehaviour
         public int tag_frames;        // camera frames apriltag processed
         public string lock_state;     // OK when LOCKED
         public string lock_note;
+        public string lock_progress;  // "7/10" while collecting samples
+        public int lock_rejected;     // samples dropped because the headset saw the tag too much from the side
+        public bool lock_disagree;    // the samples do not agree (the headset moved): hold still
+        public string lock_spread;    // after LOCK: how well the samples agreed, "0.4cm / 0.8" (degrees)
+        public float tag_age;         // seconds since the tag was last seen (< 0: never)
         public float[] object_base;   // selected object point sent to the arm, in base_link (m)
     }
 

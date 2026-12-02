@@ -13,6 +13,50 @@ public class WristDebugMenu : MonoBehaviour
     // Size relative to the template's panel slot (1 = the same 13.5 x 24 cm). It stays centered in the slot.
     const float PanelScale = 0.8f;
 
+    // The manual control panel (wrist menu > Debug > Manual control) takes the settings panel's place while open.
+    static GameObject s_Settings, s_Manual;
+    static HandMenu s_HandMenu;
+
+    static readonly System.Reflection.FieldInfo s_MenuPalmField = typeof(HandMenu).GetField(
+        "m_LastValidPalmAnchor", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+    // Side strip away from the menu hand (decided on open / re-show, never while the other hand works).
+    // The menu hand is the palm HandMenu itself follows. The old "nearest palm" guess often picked the
+    // poking hand, which put the strip on the inner wrist.
+    static void UpdateStripSide()
+    {
+        if (s_Manual == null)
+            return;
+        Transform t = s_Manual.transform;
+        Transform palm = s_HandMenu != null && s_MenuPalmField != null ? s_MenuPalmField.GetValue(s_HandMenu) as Transform : null;
+        if (palm == null && s_HandMenu != null)
+        {
+            // Fallback: the menu sits beside its hand, so the palm with the larger sideways offset.
+            Transform left = s_HandMenu.leftPalmAnchor, right = s_HandMenu.rightPalmAnchor;
+            float Side(Transform p) => p == null ? -1f : Mathf.Abs(Vector3.Dot(p.position - t.position, t.right));
+            palm = Side(left) >= Side(right) ? left : right;
+        }
+        bool stripRight = palm == null || Vector3.Dot(palm.position - t.position, t.right) < 0f;
+        s_Manual.GetComponent<WristManualPanel>().SetStripSide(stripRight);
+    }
+
+    public static void OpenManual()
+    {
+        if (s_Settings == null || s_Manual == null)
+            return;
+        UpdateStripSide();
+        s_Settings.SetActive(false);
+        s_Manual.SetActive(true);
+    }
+
+    public static void CloseManual()
+    {
+        if (s_Settings == null || s_Manual == null)
+            return;
+        s_Manual.SetActive(false);
+        s_Settings.SetActive(true);
+    }
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void CreateIfMissing()
     {
@@ -38,6 +82,7 @@ public class WristDebugMenu : MonoBehaviour
         if (assets == null || assets.round == null || assets.tabIcons == null || assets.tabIcons.Length == 0)
             Debug.LogWarning("[steelarm] SteelArmUIAssets has no wrist panel sprites: plain shapes and tab names are used. " +
                              "Run SteelArm > Build Settings Menu Prefab to fill them.");
+        s_HandMenu = handMenu;
         Build(handMenu.handMenuUIGameObject, assets);
     }
 
@@ -91,6 +136,27 @@ public class WristDebugMenu : MonoBehaviour
         }
 
         go.AddComponent<WristSettingsPanel>().Build(assets);
+        s_Settings = go;
+
+        // The manual control panel: same slot, hidden until opened from the Debug tab.
+        var manual = new GameObject("SteelArm Manual (wrist)", typeof(RectTransform));
+        manual.layer = go.layer;
+        var m = (RectTransform)manual.transform;
+        m.SetParent(panel.parent, false);
+        m.anchorMin = panel.anchorMin;
+        m.anchorMax = panel.anchorMax;
+        m.pivot = panel.pivot;
+        m.sizeDelta = panel.sizeDelta;
+        m.anchoredPosition3D = panel.anchoredPosition3D;
+        m.localRotation = panel.localRotation;
+        m.localScale = panel.localScale;
+        manual.AddComponent<WristManualPanel>().Build(assets);
+        manual.SetActive(false);
+        s_Manual = manual;
+        WristManualPanel.CloseRequested -= CloseManual;
+        WristManualPanel.CloseRequested += CloseManual;
+        WristManualPanel.Shown -= UpdateStripSide;
+        WristManualPanel.Shown += UpdateStripSide;
         Debug.Log("[steelarm] Settings panel placed on the hand menu (turn a palm toward you).");
     }
 }

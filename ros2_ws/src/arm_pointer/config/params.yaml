@@ -59,14 +59,18 @@ pointer_node:
     lift_sign: 1
     elbow_sign: 1
     wrist_sign: 1
-    # Raw value when each joint angle is 0 in the URDF ("L" pose: upper arm vertical, forearm and hand horizontal to the front).
-    # 2048 (the URDF/LeRobot assumption) was wrong.
-    # From 2 side photos with known raw values, the upper arm is ~25 deg steeper than 2048 says.
-    # These are first guesses from the photos (+-100 ticks). We still need to check by posing the arm again.
-    # lift: changed from 2320 to 2400 after the 2nd photo (elbow and wrist angles matched within 1 deg, the whole arm was ~7 deg high).
-    lift_zero_raw: 2400
-    elbow_zero_raw: 1840
-    wrist_zero_raw: 2070
+    # Raw value when each joint angle is 0 in the URDF model (mapping.py PlanarArm). Measured AXIS to axis:
+    # shoulder->elbow axis line 76.03 deg above the horizontal front, elbow->wrist 2.21 deg, wrist->gripper tip -2.84 deg
+    # (not an exact "L": the elbow axis sits below the white upper-arm bar). 2048 (the URDF/LeRobot assumption) was wrong.
+    # 2026-12-02: fitted from 6 side photos with known raw values (tools/steelarm/pose_snapshot.py), one value per photo:
+    #   lift  2106 2140 2160 2131 2130 2126 -> 2132   (was 2400, about 24 deg off)
+    #   elbow 2057 2047 2040 2038 2047 2033 -> 2044   (was 1840, about 18 deg off)
+    #   wrist 2050 2069 2097 2066 2029 2039 -> 2058   (was 2070)
+    # Part directions, model vs photos: rms 1.4 / 1.2 / 3.0 deg (old values: 23.6 / 5.8 / 7.3 deg).
+    # The old values were from the edges of the parts in 2 photos; the lift and elbow errors partly cancelled.
+    lift_zero_raw: 2132
+    elbow_zero_raw: 2044
+    wrist_zero_raw: 2058
     # Shoulder axis position in the /target_point frame.
     # x: 0.0304 m in front of the pan axis (from the URDF).
     shoulder_x_m: 0.0304

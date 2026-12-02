@@ -32,8 +32,10 @@ Every program logs to `local/logs/session_<date>/<name>.log`. When one fails, it
 | `steelarm.sh`, `ros_env.sh` | WSL entry point; ROS environment shared by all tools |
 | `object_target.py` | Selected object (app) -> robot frame -> `/object_target_point` |
 | `record_ranges.py` | Arm calibration from the motors, read-only (`--from-limits`; the dashboard runs it on first use) |
+| `manual_arm.py` | Modes 5 / 6: moves the arm from the app's manual panel (wrist menu > Debug > Manual control), instead of arm_pointer |
 | `motor_check.py` | Do the motors answer? Read-only ping of IDs 1..6 (the dashboard's Motors row, while the arm program is off) |
 | `record_pose.py` | Records a ready pose by hand, read-only (`--shared` writes the team file) |
+| `pose_snapshot.py` | Read-only: raw values + model part directions at each Enter, to check joint zero values against side photos |
 | `capture_frames.py/.sh` | Camera check for the AprilTag: saves frames, tests them for the tag |
 | `setup_wsl.sh` | Installs/builds everything in WSL |
 | `build_repo.sh` | Builds this repo's ROS packages in the style ros2_ws already uses (the launcher runs it when sources changed) |

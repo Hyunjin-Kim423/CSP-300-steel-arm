@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RosMessageTypes.Std;
 using Unity.Robotics.ROSTCPConnector;
 using UnityEngine;
 
@@ -18,6 +19,8 @@ public static class SettingsPages
         public string labelKey;
         public string descriptionKey;     // optional
         public Func<string> value;        // Info
+        public bool wide;                 // Info on a compact page: a taller row with more room for the value
+        public bool tagGauge;             // Info: the AprilTag LOCK text + radial gauge (TagLockGauge) instead of text
         public Func<bool> getBool;        // Toggle
         public Action<bool> setBool;
         public string[] optionKeys;       // Choice
@@ -39,6 +42,7 @@ public static class SettingsPages
     {
         public string titleKey;
         public int icon;                  // index into SteelArmUIAssets.tabIcons
+        public bool compact;              // Info rows in one short line (caption left, value right)
         public Row[] rows;
     }
 
@@ -78,23 +82,26 @@ public static class SettingsPages
             {
                 Info("dbg.selected", SelectedText),
                 Info("dbg.joints", JointsText),
-                Info("dbg.tag", TagText),
+                // Opens the manual control panel (dashboard modes 5 / 6 move the arm with it).
+                Button("dbg.manual", () => WristDebugMenu.OpenManual()),
             }
         },
         new Page
         {
-            titleKey = "tab.connection", icon = 0, rows = new[]
+            titleKey = "tab.connection", icon = 0, compact = true, rows = new[]
             {
                 Info("conn.ros", RosState),
                 Info("conn.address", RosAddress),
                 Info("conn.quest", () => FromDashboard(s => s.quest_serial)),
                 Info("conn.arm", () => FromDashboard(s => s.arm_hwid)),
+                new Row { kind = Kind.Info, labelKey = "dbg.tag", value = () => "", wide = true, tagGauge = true },
+                Button("conn.rescan", () => SendDashboardCommand("rescan_tag")),
             }
         },
     };
 
-    static Row Info(string label, Func<string> value)
-        => new Row { kind = Kind.Info, labelKey = label, value = value };
+    static Row Info(string label, Func<string> value, bool wide = false)
+        => new Row { kind = Kind.Info, labelKey = label, value = value, wide = wide };
 
     static Row Toggle(string label, string description, Func<bool> get, Action<bool> set)
         => new Row { kind = Kind.Toggle, labelKey = label, descriptionKey = description, getBool = get, setBool = set };
@@ -120,6 +127,32 @@ public static class SettingsPages
             Debug.LogWarning("[steelarm] Settings value failed: " + e.Message);
             return "?";
         }
+    }
+
+    // ---------- dashboard commands ----------
+
+    // tools/steelarm/dashboard.py listens on this topic (std_msgs/String, JSON {"cmd": "..."}).
+    // "rescan_tag": AprilTag LOCK again (after the app reloaded and the old alignment no longer fits).
+    const string CommandTopic = "/steelarm/command";
+    static bool s_CommandRegistered;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetCommandTopic() => s_CommandRegistered = false;   // a new play session has a new ROSConnection
+
+    // Called when the panel is built, so the publisher exists before the first button press.
+    public static void RegisterCommandTopic()
+    {
+        if (s_CommandRegistered)
+            return;
+        ROSConnection.GetOrCreateInstance().RegisterPublisher<StringMsg>(CommandTopic);
+        s_CommandRegistered = true;
+    }
+
+    static void SendDashboardCommand(string cmd)
+    {
+        RegisterCommandTopic();
+        ROSConnection.GetOrCreateInstance().Publish(CommandTopic, new StringMsg("{\"cmd\": \"" + cmd + "\"}"));
+        Debug.Log("[steelarm] dashboard command: " + cmd);
     }
 
     // ---------- live values ----------
@@ -207,15 +240,5 @@ public static class SettingsPages
         }
         string text = string.Join(" · ", parts).Replace("\n · ", "\n");
         return !DebugHud.LatestFresh || s.joints_age > 2f ? text + "  " + Loc.T("status.old") : text;
-    }
-
-    static string TagText()
-    {
-        DebugHud.Status s = DebugHud.Latest;
-        if (s == null)
-            return Loc.T("status.noDashboard");
-        string state = s.lock_state == "OK" ? "LOCKED" : string.IsNullOrEmpty(s.lock_note) ? "--" : s.lock_note;
-        string text = state + "\n" + Loc.F("dbg.tag.count", s.tag_seen, s.tag_frames);
-        return DebugHud.LatestFresh ? text : text + "  " + Loc.T("status.old");
     }
 }

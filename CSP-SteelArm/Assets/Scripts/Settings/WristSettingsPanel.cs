@@ -34,8 +34,11 @@ public class WristSettingsPanel : MonoBehaviour
     const float TabTop = 70f, TabH = 64f, TabGap = 8f, IconSize = 36f;
     const float RowsTop = TabTop + TabH + 16f;
     // Text sizes: 0.9375 x the first version; with the panel at 80 % (WristDebugMenu) they read at 75 %.
-    const float CaptionSize = 16f, ValueSize = 22.5f, LabelSize = 21.5f, DescSize = 14f, OptionSize = 19.5f;
-    const float InfoMinH = 84f, InfoMaxH = 140f, ToggleH = 92f, OptionH = 52f, OptionGap = 8f, ButtonH = 60f, SliderH = 96f;
+    // Row labels match the compact Connection tab (caption 16, value 18): smaller than the first version.
+    const float CaptionSize = 16f, ValueSize = 18f, LabelSize = 17f, DescSize = 13f, OptionSize = 16f;
+    const float HeaderSize = CaptionSize;   // every row's header looks like the Connection tab's captions (16, gray)
+    const float InfoH = 84f, ToggleH = 92f, OptionH = 52f, OptionGap = 8f, ButtonH = 60f, SliderH = 96f;
+    const float CompactH = 56f;     // compact Info rows: caption and value on one line
 
     SteelArmUIAssets assets;
     RectTransform root;
@@ -46,6 +49,7 @@ public class WristSettingsPanel : MonoBehaviour
     int tab;
     bool applying;
     bool conditionalRows;   // the page has rows shown only sometimes: rebuild after a change
+    bool compactPage;
     float saveAt = -1f;     // slider changes are saved a moment after the last one (not on every drag step)
     readonly List<Action> sliderRows = new List<Action>();
     float nextInfo;
@@ -55,6 +59,7 @@ public class WristSettingsPanel : MonoBehaviour
     // Builds the panel on this GameObject (a RectTransform the size of the slot).
     public void Build(SteelArmUIAssets uiAssets)
     {
+        SettingsPages.RegisterCommandTopic();
         assets = uiAssets;
         root = (RectTransform)transform;
         var canvas = gameObject.AddComponent<Canvas>();
@@ -216,15 +221,9 @@ public class WristSettingsPanel : MonoBehaviour
         foreach (SettingsPages.Row r in page.rows)
             conditionalRows |= r.visible != null;
 
-        // Info-only pages share the height evenly (long values get room); other rows have fixed heights.
-        float available = root.rect.height - RowsTop - Pad;
-        int infoCount = 0;
-        foreach (SettingsPages.Row r in page.rows)
-            if (r.kind == SettingsPages.Kind.Info)
-                infoCount++;
-        float infoH = infoCount == page.rows.Length && infoCount > 0
-            ? Mathf.Clamp((available - (infoCount - 1) * Gap) / infoCount, InfoMinH, InfoMaxH)
-            : InfoMinH;
+        // Info rows use one fixed height (stretching them to fill the page made them too tall); compact pages use short rows.
+        float infoH = page.compact ? CompactH : InfoH;
+        compactPage = page.compact;
 
         float y = 0f;
         foreach (SettingsPages.Row row in page.rows)
@@ -259,8 +258,10 @@ public class WristSettingsPanel : MonoBehaviour
     // Caption on top, the value below (wraps and shrinks when long).
     float AddInfo(SettingsPages.Row row, float top, float height)
     {
+        if (compactPage)
+            return AddCompactInfo(row, top, height);
         RectTransform r = NewRow(row.labelKey, top, height);
-        TMP_Text caption = NewText(r, Loc.T(row.labelKey), CaptionSize, Muted, FontStyles.Normal, TextAlignmentOptions.TopLeft);
+        TMP_Text caption = NewText(r, Loc.T(row.labelKey), CaptionSize, Color.white, FontStyles.Normal, TextAlignmentOptions.TopLeft);
         Stretch(caption.rectTransform, 16f, 10f, 16f, 0f);
         caption.rectTransform.anchorMin = new Vector2(0f, 1f);
         caption.rectTransform.offsetMin = new Vector2(16f, -10f - 24f);
@@ -275,6 +276,41 @@ public class WristSettingsPanel : MonoBehaviour
         return height;
     }
 
+    // One short line: caption on the left, the value on the right (two small lines if it needs them).
+    float AddCompactInfo(SettingsPages.Row row, float top, float height)
+    {
+        float split = row.wide ? 0.3f : 0.42f;   // where the caption ends and the value starts
+        if (row.wide)
+            height *= 1.6f;
+        RectTransform r = NewRow(row.labelKey, top, height);
+        TMP_Text caption = NewText(r, Loc.T(row.labelKey), CaptionSize, Color.white, FontStyles.Normal, TextAlignmentOptions.Left);
+        Stretch(caption.rectTransform, 14f, 0f, 0f, 0f);
+        caption.rectTransform.anchorMax = new Vector2(split, 1f);
+        caption.textWrappingMode = TextWrappingModes.Normal;
+        caption.enableAutoSizing = true;
+        caption.fontSizeMin = 11f;
+        caption.fontSizeMax = CaptionSize;
+        TMP_Text value = NewText(r, "", ValueSize, Color.white, FontStyles.Normal, TextAlignmentOptions.Right);
+        Stretch(value.rectTransform, 0f, 4f, 14f, 4f);
+        value.rectTransform.anchorMin = new Vector2(split, 0f);
+        value.textWrappingMode = TextWrappingModes.Normal;
+        value.enableAutoSizing = true;
+        value.fontSizeMin = 10f;
+        value.fontSizeMax = ValueSize;
+        if (row.tagGauge)
+        {
+            RectTransform area = NewRect("Gauge Area", r);
+            Stretch(area, 0f, 0f, 14f, 0f);
+            area.anchorMin = new Vector2(split, 0f);
+            value.rectTransform.SetParent(area, false);
+            TMP_Text number = NewText(area, "", 20f, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
+            area.gameObject.AddComponent<TagLockGauge>().Build(area, value, number);
+            return height;
+        }
+        infoRows.Add((value, row));
+        return height;
+    }
+
     // Label (and a short description) on the left, a switch on the right. The whole row is the button.
     float AddToggle(SettingsPages.Row row, float top)
     {
@@ -283,12 +319,12 @@ public class WristSettingsPanel : MonoBehaviour
         back.raycastTarget = true;
         bool hasDescription = !string.IsNullOrEmpty(row.descriptionKey);
 
-        TMP_Text label = NewText(r, Loc.T(row.labelKey), LabelSize, Color.white, FontStyles.Bold,
+        TMP_Text label = NewText(r, Loc.T(row.labelKey), HeaderSize, Color.white, FontStyles.Normal,
             hasDescription ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.Left);
         Stretch(label.rectTransform, 16f, hasDescription ? 10f : 0f, 104f, hasDescription ? ToggleH - 10f - 30f : 0f);
         label.enableAutoSizing = true;      // a long label shrinks a little instead of being cut off
-        label.fontSizeMin = LabelSize * 0.75f;
-        label.fontSizeMax = LabelSize;
+        label.fontSizeMin = HeaderSize * 0.75f;
+        label.fontSizeMax = HeaderSize;
         if (hasDescription)
         {
             TMP_Text description = NewText(r, Loc.T(row.descriptionKey), DescSize, Muted, FontStyles.Normal, TextAlignmentOptions.TopLeft);
@@ -348,7 +384,7 @@ public class WristSettingsPanel : MonoBehaviour
         float height = header + optionsH;
         RectTransform r = NewRow(row.labelKey, top, height, background: false);
 
-        TMP_Text label = NewText(r, Loc.T(row.labelKey), LabelSize, Color.white, FontStyles.Bold, TextAlignmentOptions.TopLeft);
+        TMP_Text label = NewText(r, Loc.T(row.labelKey), HeaderSize, Color.white, FontStyles.Normal, TextAlignmentOptions.TopLeft);
         Stretch(label.rectTransform, 4f, 0f, 4f, 0f);
         label.rectTransform.anchorMin = new Vector2(0f, 1f);
         label.rectTransform.offsetMin = new Vector2(4f, -32f);
@@ -444,11 +480,11 @@ public class WristSettingsPanel : MonoBehaviour
     float AddSlider(SettingsPages.Row row, float top)
     {
         RectTransform r = NewRow(row.labelKey, top, SliderH);
-        TMP_Text label = NewText(r, Loc.T(row.labelKey), LabelSize, Color.white, FontStyles.Bold, TextAlignmentOptions.TopLeft);
+        TMP_Text label = NewText(r, Loc.T(row.labelKey), HeaderSize, Color.white, FontStyles.Normal, TextAlignmentOptions.TopLeft);
         Stretch(label.rectTransform, 16f, 10f, 100f, SliderH - 10f - 30f);
         label.enableAutoSizing = true;
-        label.fontSizeMin = LabelSize * 0.75f;
-        label.fontSizeMax = LabelSize;
+        label.fontSizeMin = HeaderSize * 0.75f;
+        label.fontSizeMax = HeaderSize;
         TMP_Text value = NewText(r, "", LabelSize, Accent, FontStyles.Bold, TextAlignmentOptions.TopRight);
         Stretch(value.rectTransform, 16f, 10f, 16f, SliderH - 10f - 30f);
         value.rectTransform.anchorMin = new Vector2(1f, 0f);
