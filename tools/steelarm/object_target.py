@@ -2,10 +2,15 @@
 """TEST: selected object (from the Quest app) -> /object_target_point for pointer_node.
 
 /quest/selected_object (PointStamped, quest_world)  --LOCK (base_link <- quest_world)-->  base_link
-Then, for an object on the desk side (x < 0, behind the robot), the point is mirrored to (-x, -y, z):
-pointer_node turns its pan toward atan2(y, x), and the arm's hand points to -x at pan 0, so the mirrored
-point makes the HAND face the object. Run pointer_node with target_side:=1 (target in front of the hand).
+Then the point is mirrored to (-x, -y, z): pointer_node turns its pan toward atan2(y, x), and in the desk-side
+ready pose the arm's hand points to -x at pan 0, so the mirrored point makes the HAND face the target.
+Run pointer_node with target_side:=1 (target in front of the hand).
 Height and horizontal distance do not change, so the vertical aim is the same.
+
+Every point is mirrored (earlier only x < 0 was): a target beside the robot (x a little above 0) used to go out
+unmirrored, and the hand pointed the opposite way. A target in front of the robot (toward the user, within about
++-67 deg) needs a pan past its limit (+-113 deg from the front) in this pose: pointer_node ignores it and the arm
+stays where it is. Pointing there needs another pose (or the IK branch).
 
 It republishes the last point at 10 Hz while new points keep coming (stops 1 s after the last one).
 Started by the dashboard (tools/steelarm/dashboard.py) in object modes.
@@ -26,6 +31,9 @@ def rotate(q, v):
     # t = 2 * cross(q.xyz, v)
     tx, ty, tz = 2 * (y * vz - z * vy), 2 * (z * vx - x * vz), 2 * (x * vy - y * vx)
     return (vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx))
+
+
+PAN_LIMIT_DEG = 113.0   # about how far the pan turns from the front (calibrated range; pointer_node checks exactly)
 
 
 class ObjectTarget(Node):
@@ -58,7 +66,10 @@ class ObjectTarget(Node):
         self.last, self.last_time = p, self.now()
         dist = math.hypot(p[0], p[1])
         bearing = math.degrees(math.atan2(p[1], p[0]))
-        side = 'desk side (behind the robot)' if p[0] < 0 else 'USER side (this test mode expects the desk side)'
+        # The hand faces -x at pan 0, so the pan needed is the bearing turned by 180 deg.
+        pan = (bearing + 360.0) % 360.0 - 180.0
+        side = (f'pan {pan:+.0f} deg' if abs(pan) <= PAN_LIMIT_DEG else
+                f'pan {pan:+.0f} deg: OUT OF REACH in this pose (in front of the robot; the arm will not move)')
         if new_object or self.state != 'sending':
             self.set_state('sending', f'object at x={p[0]:+.2f} y={p[1]:+.2f} z={p[2]:+.2f} m: '
                                       f'{dist:.2f} m away, {bearing:+.0f} deg, {side}')
@@ -82,7 +93,7 @@ class ObjectTarget(Node):
         out = PointStamped()
         out.header.stamp = self.get_clock().now().to_msg()
         out.header.frame_id = 'base_link'
-        out.point.x, out.point.y, out.point.z = (-x, -y, z) if x < 0 else (x, y, z)
+        out.point.x, out.point.y, out.point.z = -x, -y, z
         self.pub.publish(out)
 
 

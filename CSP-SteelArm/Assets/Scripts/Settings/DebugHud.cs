@@ -243,11 +243,11 @@ public class DebugHud : MonoBehaviour
             robotGizmo.transform.SetPositionAndRotation(RosToUnity(status.robot_p), Quaternion.LookRotation(forward, up));
         }
 
-        ObjectCube sel = SelectedObjectPublisher.Selected;
-        bool showTarget = S.gizmoTarget && sel != null && !sel.Dying;
+        bool hasTarget = SelectedObjectPublisher.TryGetTarget(out Vector3 targetPoint);
+        bool showTarget = S.gizmoTarget && hasTarget;
         targetGizmo.SetActive(showTarget);
         if (showTarget)
-            targetGizmo.transform.position = sel.center;
+            targetGizmo.transform.position = targetPoint;
     }
 
     // Three axes in the robot frame: red = +x (toward the user side), green = +y (robot's left), blue = +z (up).

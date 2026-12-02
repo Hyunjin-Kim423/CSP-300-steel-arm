@@ -5,7 +5,8 @@ using RosMessageTypes.BuiltinInterfaces;
 using RosMessageTypes.Geometry;
 using RosMessageTypes.Std;
 
-// TEST: sends the position of the selected object to ROS, so the robot arm can point at it.
+// TEST: sends the position of the selected object (or of the surface ping) to ROS, so the robot arm can point at it.
+// One target at a time: selecting an object clears the ping, a ping clears the object (YoloBoxVisualizer).
 //
 // - Select an object with the trigger (the menu still opens as before). Its center is sent to
 //   /quest/selected_object (PointStamped, frame quest_world) 10 times a second while it stays selected.
@@ -27,6 +28,40 @@ public class SelectedObjectPublisher : MonoBehaviour
 
     // The object being sent right now (null = none). Used by DebugHud.
     public static ObjectCube Selected { get; private set; }
+    // The surface ping being sent right now (when there is no selected object).
+    public static bool HasPing { get; private set; }
+    public static Vector3 PingPoint { get; private set; }
+
+    // The point being sent (object center or ping), in Unity world. False when nothing is sent.
+    public static bool TryGetTarget(out Vector3 point)
+    {
+        if (Selected != null && !Selected.Dying)
+        {
+            point = Selected.center;
+            return true;
+        }
+        point = PingPoint;
+        return HasPing;
+    }
+
+    public static void SetPing(Vector3 point)
+    {
+        PingPoint = point;
+        HasPing = true;
+        if (s_Instance != null)
+            s_Instance.timer = 1f; // send at once
+        if (AppSettings.Current.logSelection)
+            Debug.Log($"[steelarm] Surface ping at {point} (Unity world): sent to the robot");
+    }
+
+    public static void ClearPing()
+    {
+        if (HasPing && AppSettings.Current.logSelection)
+            Debug.Log("[steelarm] Surface ping cleared: stopped sending");
+        HasPing = false;
+    }
+
+    static SelectedObjectPublisher s_Instance;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
@@ -37,7 +72,11 @@ public class SelectedObjectPublisher : MonoBehaviour
         go.AddComponent<SelectedObjectPublisher>();
     }
 
-    void OnEnable() => YoloBoxVisualizer.ObjectSelected += OnSelected;
+    void OnEnable()
+    {
+        s_Instance = this;
+        YoloBoxVisualizer.ObjectSelected += OnSelected;
+    }
     void OnDisable() => YoloBoxVisualizer.ObjectSelected -= OnSelected;
 
     void Start()
@@ -49,6 +88,7 @@ public class SelectedObjectPublisher : MonoBehaviour
     void OnSelected(ObjectCube cube)
     {
         selected = Selected = cube;
+        HasPing = false;        // any select click replaces the ping (a new ping is set right after, if any)
         timer = 1f; // send at once
         if (AppSettings.Current.logSelection)
             Debug.Log(cube != null
@@ -58,21 +98,20 @@ public class SelectedObjectPublisher : MonoBehaviour
 
     void Update()
     {
-        if (selected == null || ros == null) return;
-        if (selected.Dying)
+        if (ros == null) return;
+        if (selected != null && selected.Dying)
         {
             if (AppSettings.Current.logSelection)
                 Debug.Log($"[steelarm] Selected {selected.className} #{selected.serial} lost: stopped sending");
             selected = Selected = null;
-            return;
         }
+        if (!TryGetTarget(out Vector3 p)) return;
         timer += Time.deltaTime;
         if (timer < 1f / RateHz) return;
         timer = 0f;
 
         // Same conversion as the head pose (CameraImagePublisher.UnityWorldCameraToRos):
         // Unity world (right, up, forward) -> ROS quest_world (forward, left, up).
-        Vector3 p = selected.center;
         long ticks = (DateTime.UtcNow - k_UnixEpoch).Ticks;
         ros.Publish(Topic, new PointStampedMsg
         {

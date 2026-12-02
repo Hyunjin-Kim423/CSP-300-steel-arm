@@ -69,6 +69,7 @@ public static class SettingsPages
                 Toggle("acc.yoloLog", "acc.yoloLog.desc", () => S.showLog, v => S.showLog = v),
                 Toggle("acc.gizmo", "acc.gizmo.desc", () => S.gizmoRobotBase && S.gizmoTarget,
                     v => S.gizmoRobotBase = S.gizmoTarget = v),
+                Toggle("acc.ping", "acc.ping.desc", () => S.surfacePing, v => S.surfacePing = v),
             }
         },
         new Page
@@ -150,17 +151,41 @@ public static class SettingsPages
 
     static string Xyz(float x, float y, float z) => $"({x:0.00}, {y:0.00}, {z:0.00})";
 
+    // Robot axes in the same colors as the robot gizmo (DebugHud): red = +x (user side), green = +y (robot's left),
+    // blue = +z (up).
+    const string AxisX = "#F75454", AxisY = "#4ADE80", AxisZ = "#61A6FA", Gray = "#9CA3AF";
+
     static string SelectedText()
     {
         ObjectCube sel = SelectedObjectPublisher.Selected;
-        if (sel == null || sel.Dying)
+        if (!SelectedObjectPublisher.TryGetTarget(out Vector3 c))
             return Loc.T("status.none");
-        Vector3 c = sel.center;
-        string text = $"{sel.className} #{sel.serial}\n{Loc.T("dbg.world")} {Xyz(c.x, c.y, c.z)}";
+        string name = sel != null && !sel.Dying ? $"{sel.className} #{sel.serial}" : Loc.T("dbg.ping");
+        string arm = ArmFrame(c, out Vector3 b)
+            ? $"<color={AxisX}>x {b.x:+0.00;-0.00}</color>  <color={AxisY}>y {b.y:+0.00;-0.00}</color>  " +
+              $"<color={AxisZ}>z {b.z:+0.00;-0.00}</color> m"
+            : $"<color={Gray}>{Loc.T("dbg.armNoLock")}</color>";
+        return $"{name}  {arm}\n<size=75%><color={Gray}>world pos {Xyz(c.x, c.y, c.z)}</color></size>";
+    }
+
+    // A Unity world point in the robot frame (base_link), from the robot pose after LOCK (dashboard status).
+    // This is where the point really is (the object node mirrors desk-side points only for the arm).
+    static bool ArmFrame(Vector3 world, out Vector3 robot)
+    {
+        robot = default;
         DebugHud.Status s = DebugHud.Latest;
-        if (DebugHud.LatestFresh && s.object_base != null && s.object_base.Length == 3)
-            text += $"\n{Loc.T("dbg.arm")} {Xyz(s.object_base[0], s.object_base[1], s.object_base[2])} m";
-        return text;
+        if (s == null || !s.has_robot || s.robot_p == null || s.robot_p.Length != 3 || s.robot_ax == null
+            || s.robot_ax.Length != 3 || s.robot_az == null || s.robot_az.Length != 3)
+            return false;
+        // Unity world (right, up, forward) -> ROS quest_world (forward, left, up), like the head pose.
+        var p = new Vector3(world.z, -world.x, world.y);
+        var o = new Vector3(s.robot_p[0], s.robot_p[1], s.robot_p[2]);
+        var ax = new Vector3(s.robot_ax[0], s.robot_ax[1], s.robot_ax[2]).normalized;
+        var az = new Vector3(s.robot_az[0], s.robot_az[1], s.robot_az[2]).normalized;
+        Vector3 ay = Vector3.Cross(az, ax);     // right-handed: y = z x x
+        Vector3 d = p - o;
+        robot = new Vector3(Vector3.Dot(d, ax), Vector3.Dot(d, ay), Vector3.Dot(d, az));
+        return true;
     }
 
     static string JointsText()

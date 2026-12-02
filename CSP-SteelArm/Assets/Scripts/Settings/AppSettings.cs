@@ -45,6 +45,7 @@ public class AppSettings
     public bool gizmoRobotBase = false;         // gizmo: where the robot base is after LOCK
     public bool gizmoTarget = false;            // gizmo: the point sent to the robot for the selected object
                                                 // (one "Gizmos" switch sets both)
+    public bool surfacePing = true;             // selecting an empty spot drops a ping on the real surface there
 
     // ----- Not in the menu (kept for the code that reads them) -----
     public bool useTracking = true;

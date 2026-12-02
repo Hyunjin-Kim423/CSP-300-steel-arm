@@ -9,3 +9,5 @@ pointer_node:
     ready_elbow_flex_raw: 1047
     ready_wrist_flex_raw: 1760
     target_side: 1
+    # Back to the startup pose 2 s after the target goes away (object deselected, surface ping turned off).
+    return_after_s: 2.0

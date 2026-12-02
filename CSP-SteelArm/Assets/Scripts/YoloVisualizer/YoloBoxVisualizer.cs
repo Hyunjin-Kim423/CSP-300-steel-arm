@@ -26,6 +26,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 //   OneEuroFilter3         position smoothing
 //   ControllerInput        buttons, aim ray, "is this hand on the UI?"
 //   UserHandFilter         ignores "person" results that are the user's own hand / arm
+//   PingMarker             the yellow surface ping (select an empty spot; wrist menu > Accessibility > Surface ping)
 //   ScanWaveEffect         the wave played while scanning
 //
 // Values that rarely need changing are constants at the top of the class that uses them.
@@ -103,6 +104,8 @@ public class YoloBoxVisualizer : MonoBehaviour
     XROrigin xrOrigin;
     ControllerInput[] controllers;
     UserHandFilter handFilter;
+    PingMarker ping;
+    PingReticle[] reticles;     // one per hand: where a ping would land
     Material registeredFill;
     Material unregisteredFill;
     ObjectCube hovered;
@@ -148,6 +151,8 @@ public class YoloBoxVisualizer : MonoBehaviour
 
         depth = new DepthMeasurer(gameObject);
         tracker = new ObjectTracker(this, depth, lineMaterial);
+        ping = new PingMarker(lineMaterial);
+        reticles = new[] { new PingReticle(lineMaterial, "PingReticle R"), new PingReticle(lineMaterial, "PingReticle L") };
 
         statsSince = Time.time;
         ApplyScanMode(force: true);
@@ -182,6 +187,10 @@ public class YoloBoxVisualizer : MonoBehaviour
     {
         AppSettings.Changed -= OnSettingsChanged;
         handFilter?.Dispose();
+        ping?.Destroy();
+        if (reticles != null)
+            foreach (var r in reticles)
+                r.Destroy();
         if (controllers == null)
             return;
         foreach (var controller in controllers)
@@ -211,6 +220,12 @@ public class YoloBoxVisualizer : MonoBehaviour
         Camera cam = Camera.main;
         Vector3 head = cam != null ? cam.transform.position : Vector3.zero;
         tracker.Animate(Time.time, Time.deltaTime, head, outlineColor, lineWidth * SoftLineWidthScale, fadeDuration);
+        if (!AppSettings.Current.surfacePing && ping.Visible)
+        {
+            ping.Hide();                            // ping turned off: stop sending; the arm goes back after
+            SelectedObjectPublisher.ClearPing();    // return_after_s (2 s in the object modes)
+        }
+        ping.Animate(Time.time, head);
 
         UpdateHover();
         foreach (var controller in controllers)
@@ -344,16 +359,27 @@ public class YoloBoxVisualizer : MonoBehaviour
     {
         ObjectCube pointed = null;
         float nearest = float.MaxValue;
-        foreach (var controller in controllers)
+        bool pingOn = AppSettings.Current.surfacePing;
+        for (int i = 0; i < controllers.Length; i++)
         {
-            if (controller.IsPointingAtUI())
+            var controller = controllers[i];
+            if (!controller.IsTracked || controller.IsPointingAtUI())
+            {
+                reticles[i].Hide();
                 continue;
-            ObjectCube hit = tracker.FindPointed(controller.AimRay(xrOrigin), out float distance);
+            }
+            Ray ray = controller.AimRay(xrOrigin);
+            ObjectCube hit = tracker.FindPointed(ray, out float distance);
             if (hit != null && distance < nearest)
             {
                 pointed = hit;
                 nearest = distance;
             }
+            // Aiming dot on the empty surface this hand points at (where a ping would land).
+            if (hit == null && pingOn && depth.RaycastSurface(ray, out Vector3 point, out Vector3 normal))
+                reticles[i].Show(point, normal);
+            else
+                reticles[i].Hide();
         }
         if (pointed == hovered)
             return;
@@ -366,8 +392,23 @@ public class YoloBoxVisualizer : MonoBehaviour
     {
         ObjectCube pointed = tracker.FindPointed(ray, out _);
         ObjectSelected?.Invoke(pointed);
-        if (pointed != null && ObjectMenuGenerator._instance != null)
-            ObjectMenuGenerator._instance.Open(MenuTarget.From(pointed, ColorFor(pointed)));
+        if (pointed != null)
+        {
+            ping.Hide();       // one target at a time: the object replaces the ping
+            if (ObjectMenuGenerator._instance != null)
+                ObjectMenuGenerator._instance.Open(MenuTarget.From(pointed, ColorFor(pointed)));
+            return;
+        }
+        // Empty spot: the selected object is let go (ObjectSelected(null) above), so its menu closes too;
+        // with the surface ping on, a ping lands where the ray meets a real surface (depth).
+        if (ObjectMenuGenerator._instance != null)
+            ObjectMenuGenerator._instance.CloseCurrent();
+        ping.Hide();
+        if (AppSettings.Current.surfacePing && depth.RaycastSurface(ray, out Vector3 point, out Vector3 normal))
+        {
+            ping.Place(point, normal, Time.time);
+            SelectedObjectPublisher.SetPing(point);   // the arm points at it, like at a selected object
+        }
     }
 
     Color ColorFor(ObjectCube cube) => cube.registered ? boxColor : unregisteredColor;

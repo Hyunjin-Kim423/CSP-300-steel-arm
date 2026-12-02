@@ -122,6 +122,8 @@ def main():
         "pointer_node:\n  ros__parameters:\n"
         + "".join(f"    ready_{j}_raw: {pos[j]}\n" for j in READY)
         + "    target_side: 1\n"
+        "    # Back to the startup pose 2 s after the target goes away (object deselected, surface ping turned off).\n"
+        "    return_after_s: 2.0\n"
         f"    # recorded at shoulder_pan={pos['shoulder_pan']} (the pan is not used; it follows the object)\n")
     log(f"saved: {OUT}\nlog: {LOG}")
     return 0

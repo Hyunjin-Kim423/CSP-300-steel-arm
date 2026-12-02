@@ -63,6 +63,9 @@ public class ControllerInput : IDisposable
         }
     }
 
+    // The controller or the hand is tracked now (its aim ray means something).
+    public bool IsTracked => controllerTracked.ReadValue<float>() > 0.5f || UsingHand;
+
     public bool SelectPressed => trigger.WasPressedThisFrame() || (pinch.WasPressedThisFrame() && UsingHand);
     public bool ScanPressed => scanButton.WasPressedThisFrame();
 
