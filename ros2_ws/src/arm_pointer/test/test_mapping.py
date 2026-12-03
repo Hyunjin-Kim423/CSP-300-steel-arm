@@ -169,6 +169,59 @@ def test_arm_angle_elevation_round_trip_for_both_sides():
     assert elevation_to_arm_angle(30.0, -1) == 150.0      # leaning back: up and toward the user
 
 
+def test_tip_ik_round_trip_tip_and_hand_direction():
+    from arm_pointer.mapping import segment_pitches, solve_tip_ik, tip_from_shoulder
+
+    for hand_pitch in (-90.0, -60.0, -30.0, 0.0):
+        for (h, v) in ((0.20, -0.10), (0.15, -0.05), (0.25, 0.0), (0.18, -0.15)):
+            phis = solve_tip_ik(h, v, hand_pitch)
+            if phis is None:
+                continue
+            tx, tz = tip_from_shoulder(*phis)
+            assert math.isclose(tx, h, abs_tol=1e-9) and math.isclose(tz, v, abs_tol=1e-9)
+            assert math.isclose(segment_pitches(*phis)[2], hand_pitch, abs_tol=1e-6)
+
+
+def test_tip_ik_top_down_has_some_reachable_points():
+    from arm_pointer.mapping import solve_tip_ik
+
+    # a top-down grasp on a table below the shoulder must be possible somewhere in front of the arm
+    reachable = [h / 100 for h in range(5, 40) if solve_tip_ik(h / 100, -0.12, -90.0) is not None]
+    assert reachable
+
+
+def test_tip_ik_unreachable_returns_none_not_clamped():
+    from arm_pointer.mapping import solve_tip_ik
+
+    assert solve_tip_ik(0.60, 0.0, 0.0) is None        # far beyond the reach
+    assert solve_tip_ik(0.0, -0.1594, -90.0) is None   # the wrist would be on the shoulder axis (inside the minimum reach)
+
+
+def test_tip_ik_rejects_nan_and_inf():
+    from arm_pointer.mapping import solve_tip_ik
+
+    assert solve_tip_ik(float("nan"), 0.0, -90.0) is None
+    assert solve_tip_ik(0.2, float("inf"), -90.0) is None
+    assert solve_tip_ik(0.2, 0.0, float("nan")) is None
+
+
+def test_tip_ik_keeps_the_elbow_up_branch():
+    from arm_pointer.mapping import segment_pitches, solve_tip_ik
+
+    phis = solve_tip_ik(0.22, -0.10, -90.0)
+    assert phis is not None
+    tu, tf, _ = segment_pitches(*phis)
+    assert tf < tu
+
+
+def test_target_to_arm_plane_sides():
+    from arm_pointer.mapping import target_to_arm_plane
+
+    assert target_to_arm_plane(0.5, 0.0, 0.1, 0.03, 0.0, side=1) == (0.47, 0.1)
+    h, v = target_to_arm_plane(0.3, 0.4, -0.1, 0.03, 0.02, side=-1)     # radius 0.5, behind the arm
+    assert math.isclose(h, -0.53) and math.isclose(v, -0.12)
+
+
 def test_pointing_pitch_back_side_adds_the_shoulder_offset():
     from arm_pointer.mapping import pointing_pitch_deg
 

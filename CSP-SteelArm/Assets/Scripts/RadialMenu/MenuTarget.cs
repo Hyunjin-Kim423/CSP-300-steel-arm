@@ -13,6 +13,7 @@ public class MenuTarget
     public float halfWidth;      // half of the silhouette's width in meters (keeps the menu from covering it)
     public Vector3[] outline;    // silhouette points in the world; the connector ends on the one nearest the menu
     public DetectionMsg detection;
+    public ObjectCube cube;      // the tracked object itself: robot actions read its latest position when a button is pressed
 
     public bool Registered => actions != null;
 
@@ -30,7 +31,8 @@ public class MenuTarget
             center = cube.silhouette.Position,
             halfWidth = cube.silhouette.HalfWidth,
             outline = outline.ToArray(),
-            detection = cube.detection
+            detection = cube.detection,
+            cube = cube
         };
     }
 }

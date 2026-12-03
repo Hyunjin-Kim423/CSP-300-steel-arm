@@ -79,3 +79,32 @@ pointer_node:
     # Limit of the aiming height angle, seen from the target side (degrees above horizontal).
     ik_pitch_min_deg: -40.0
     ik_pitch_max_deg: 50.0
+
+# Checks Grab commands from the headset. It never moves the arm.
+# The values with the same name as in pointer_node must stay equal to pointer_node.
+grab_command_node:
+  ros__parameters:
+    base_frame: base_link
+    calibration_file: ""
+    limit_margin_ticks: 60
+    shoulder_x_m: 0.0304
+    shoulder_z_m: 0.0
+    pan_front_raw: 1976
+    pan_sign: -1
+    min_target_radius_m: 0.03
+    # Fitted from 3 hand-held poses with the fingertip on the desk, measured with a ruler on 2026-11-16
+    # (Desktop\CSP300\2026-11-16_zero_fit_data.json). Average error 0.5 cm, and a 4th pose was predicted within 0.6 cm.
+    # These are NOT the same as in pointer_node on purpose. pointer_node still has the old guesses (2400/1840/2070).
+    lift_zero_raw: 2052
+    elbow_zero_raw: 2131
+    wrist_zero_raw: 2032
+    lift_sign: 1
+    elbow_sign: 1
+    wrist_sign: 1
+    # Direction of the hand in degrees above the horizontal front. -90 = straight down.
+    hand_pitch_deg: -90.0
+    # The fingertip goes to this part of the object height from the bottom. I have not tested what is good.
+    grasp_height_ratio: 0.5
+    # Sides to try, in order. 1 = arm front (-x of base_link), -1 = behind the arm (user side).
+    # I do not know yet on which side the objects will be, so both are tried.
+    sides: [1, -1]
