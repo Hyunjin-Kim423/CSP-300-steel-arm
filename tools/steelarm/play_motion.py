@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plays a motion recorded by record_motion.py (local/motions/<name>.json) on the arm.
+"""Plays a motion recorded by record_motion.py (tools/steelarm/motions/<name>.json) on the arm.
 
 Do NOT run while the dashboard (start_steelarm.bat) is running: only one program can use the arm at a time.
 Keep the area around the arm clear. Hold your hand near the emergency stop the first time.
@@ -38,7 +38,7 @@ ACCELERATION = 40        # servo acceleration register (0-254, lower = softer); 
 TICKS_PER_DEG = 4096 / 360.0
 TRAVEL_MIN_S = 1.5       # the way to the first pose and back to the start takes at least this long
 CALIB = LOCAL / "calibration/my_follower_arm.json"
-MOTIONS = LOCAL / "motions"
+MOTIONS = HERE / "motions"   # tools/steelarm/motions (committed: the app menu plays them)
 LOG = LOCAL / "logs" / f"play_motion_{datetime.now():%Y%m%d_%H%M%S}.log"
 _log = None
 
@@ -115,7 +115,7 @@ def torque_off(bus):
 def main():
     global _log
     ap = argparse.ArgumentParser(description="Play a recorded arm motion.")
-    ap.add_argument("name", help="motion name (local/motions/<name>.json)")
+    ap.add_argument("name", help="motion name (tools/steelarm/motions/<name>.json)")
     ap.add_argument("--slow", action="store_true", help="half speed (recommended for the first try)")
     ap.add_argument("--loop", type=int, default=1, help="play the key poses this many times")
     ap.add_argument("--max-speed", type=float, default=60.0, help="fastest joint speed in deg/s (default 60)")

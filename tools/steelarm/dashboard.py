@@ -58,8 +58,8 @@ MODES = {
     "2": ("object", False, "Point at the selected object"),
     "3": ("head", True, "Check only: follow the headset, DRY RUN (arm never moves)"),
     "4": ("object", True, "Check only: point at objects, DRY RUN (arm never moves)"),
-    "5": ("manual", False, "Manual control from the app (wrist menu > Debug > Manual control)"),
-    "6": ("manual", True, "Check only: manual control, DRY RUN (arm never moves; the app panel still works)"),
+    "5": ("manual", False, "App control: object menu actions (motions, point) + manual panel (wrist menu > Debug)"),
+    "6": ("manual", True, "Check only: app control, DRY RUN (arm never moves; the app menus still work)"),
 }
 
 # ---------------------------------------------------------------- terminal helpers
@@ -309,6 +309,11 @@ class Dashboard:
                              progress=f"{agree.group(1)}/{agree.group(2)}" if agree else self.lock["progress"])
 
     def parse_arm(self, line):
+        m = re.search(r"action (start|done): (.*)", line)
+        if m:
+            self.event(f"action {m.group(1)}: {m.group(2)[:90]}")
+        elif "not available yet" in line or "no motion file" in line or "no selected object" in line:
+            self.event(line.split("] ")[-1][:110])
         if "manual panel connected" in line:
             self.manual_note = "panel connected: the arm follows the app's manual panel"
             self.event("manual panel connected")
@@ -502,7 +507,7 @@ class Dashboard:
                           "threshold:=0.3", "input_image_topic:=/quest/camera/image_raw",
                           "use_debug:=False"], cwd=UNITY_DIR)   # debug_node only draws images, and crashes (cv_bridge)
         self.start_head_target()
-        if self.kind == "object":
+        if self.kind in ("object", "manual"):   # manual: the menu actions turn toward the selected object
             self.add("object_target", ["python3", OBJECT_NODE], parse=self.parse_object)
 
     def start_head_target(self):

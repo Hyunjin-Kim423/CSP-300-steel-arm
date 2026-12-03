@@ -84,6 +84,8 @@ public static class SettingsPages
                 Info("dbg.joints", JointsText),
                 // Opens the manual control panel (dashboard modes 5 / 6 move the arm with it).
                 Button("dbg.manual", () => WristDebugMenu.OpenManual()),
+                // A separate floating window with the object action menu's sizes.
+                Button("dbg.menuTuning", ActionMenuTuningWindow.Toggle),
             }
         },
         new Page
@@ -99,6 +101,53 @@ public static class SettingsPages
             }
         },
     };
+
+    // The separate "Action menu tuning" window (ActionMenuTuningWindow): the object action menu's sizes.
+    public static readonly Page[] MenuTuning =
+    {
+        new Page
+        {
+            titleKey = "tune.shape", icon = -1, rows = new[]
+            {
+                Slider("tune.inner", 100f, 220f, 5f, () => S.amInner, v => S.amInner = v, Units),
+                Slider("tune.thickness", 60f, 140f, 5f, () => S.amThickness, v => S.amThickness = v, Units),
+                Slider("tune.baseArc", 90f, 160f, 5f, () => S.amBaseArc, v => S.amBaseArc = v, Degrees),
+                Slider("tune.perAction", 0f, 20f, 1f, () => S.amArcPerAction, v => S.amArcPerAction = v, Degrees),
+            }
+        },
+        new Page
+        {
+            titleKey = "tune.feel", icon = -1, rows = new[]
+            {
+                Slider("tune.gap", 0f, 4f, 0.2f, () => S.amGap, v => S.amGap = v, v => v.ToString("0.0") + "°"),
+                Slider("tune.cancelGap", 2f, 16f, 1f, () => S.amCancelGap, v => S.amCancelGap = v, Degrees),
+                Slider("tune.hold", 0f, 6f, 0.5f, () => S.amHoverHold, v => S.amHoverHold = v, v => v.ToString("0.0") + "°"),
+                Slider("tune.pop", 0f, 16f, 1f, () => S.amPop, v => S.amPop = v, Units),
+            }
+        },
+        new Page
+        {
+            titleKey = "tune.style", icon = -1, rows = new[]
+            {
+                Slider("tune.border", 1f, 9f, 0.5f, () => S.amBorder, v => S.amBorder = v, v => v.ToString("0.0")),
+                Slider("tune.corner", 0f, 30f, 1f, () => S.amCorner, v => S.amCorner = v, Units),
+                Slider("tune.depth", 0f, 40f, 1f, () => S.amDepth, v => S.amDepth = v, Units),
+            }
+        },
+        new Page
+        {
+            titleKey = "tune.size", icon = -1, rows = new[]
+            {
+                Slider("tune.text", 14f, 26f, 1f, () => S.amTextSize, v => S.amTextSize = v, v => v.ToString("0")),
+                Slider("tune.scale", 0.6f, 1.6f, 0.05f, () => S.amScale, v => S.amScale = v, v => v.ToString("0.00") + "x"),
+                Button("tune.reset", AppSettings.ResetActionMenuSizes),
+                Button("tune.close", ActionMenuTuningWindow.Toggle),
+            }
+        },
+    };
+
+    static string Units(float v) => v.ToString("0");
+    static string Degrees(float v) => v.ToString("0") + "°";
 
     static Row Info(string label, Func<string> value, bool wide = false)
         => new Row { kind = Kind.Info, labelKey = label, value = value, wide = wide };

@@ -2,7 +2,7 @@
 """Makes an "arm wave" motion for play_motion.py: the elbow and the wrist (by default) bend and stretch on a
 sine wave, one after the other, so a wave seems to run along the arm. The other joints hold still.
 
-Around a base pose (default: the raised pose of local/motions/wave.json, which was posed by hand, so it is known to
+Around a base pose (default: the raised pose of motions/greet.json, which was posed by hand, so it is known to
 be safe). Each moving joint swings `--amount` of its calibrated range in total (peak to peak, half up, half down);
 the wrist follows the elbow `--lag` of a period later. The swing fades in and out at both ends (no jerk).
 The result is many key poses (RATE per second) played without easing between them.
@@ -20,8 +20,9 @@ from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[2]
 LOCAL = PROJECT / "local"
+HERE = Path(__file__).resolve().parent
 CALIB = LOCAL / "calibration/my_follower_arm.json"
-MOTIONS = LOCAL / "motions"
+MOTIONS = HERE / "motions"   # tools/steelarm/motions (committed: the app menu plays them)
 JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
 DEFAULT_MOVING = "elbow_flex,wrist_flex"   # in wave order: the first leads, each next one follows (shoulder_lift was too shaky)
 MARGIN = 60
@@ -31,14 +32,14 @@ TICKS_PER_DEG = 4096 / 360.0
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--name", default="arm_wave")
+    ap.add_argument("--name", default="wave")
     ap.add_argument("--seconds", type=float, default=3.0, help="length of the wave")
     ap.add_argument("--period", type=float, default=1.0, help="seconds per wave")
     ap.add_argument("--amount", type=float, default=0.33, help="swing of each joint, as a part of its range (peak to peak)")
     ap.add_argument("--lag", type=float, default=0.25, help="how much later each joint follows the one before, in periods")
     ap.add_argument("--joints", default=DEFAULT_MOVING, help="moving joints in wave order, comma separated")
     ap.add_argument("--fade", type=float, default=0.4, help="seconds to fade the swing in and out")
-    ap.add_argument("--base", default="wave:2", help="base pose: <motion>:<pose number>")
+    ap.add_argument("--base", default="greet:2", help="base pose: <motion>:<pose number>")
     args = ap.parse_args()
     MOVING = [j.strip() for j in args.joints.split(",") if j.strip()]
     unknown = [j for j in MOVING if j not in JOINTS]

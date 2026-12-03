@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""READ-ONLY: records a motion (key poses) by posing the arm by hand -> local/motions/<name>.json
+"""READ-ONLY: records a motion (key poses) by posing the arm by hand -> tools/steelarm/motions/<name>.json
 
 Nothing is written to the motors. Play it with play_motion.py.
 Do NOT run while the dashboard (start_steelarm.bat) is running: only one program can use the arm at a time.
@@ -34,7 +34,7 @@ JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_ro
 ADDR_TORQUE_ENABLE, ADDR_PRESENT_POSITION = 40, 56
 MARGIN = 60          # same as limit_margin_ticks in params.yaml
 CALIB = LOCAL / "calibration/my_follower_arm.json"
-MOTIONS = LOCAL / "motions"
+MOTIONS = HERE / "motions"   # tools/steelarm/motions (committed: the app menu plays them)
 DEFAULT_SECONDS = 1.0
 SHORT = {"shoulder_pan": "pan", "shoulder_lift": "lift", "elbow_flex": "elbow", "wrist_flex": "wrist",
          "wrist_roll": "roll", "gripper": "grip"}

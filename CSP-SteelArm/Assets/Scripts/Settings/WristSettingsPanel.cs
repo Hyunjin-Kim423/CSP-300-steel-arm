@@ -41,6 +41,7 @@ public class WristSettingsPanel : MonoBehaviour
     const float CompactH = 56f;     // compact Info rows: caption and value on one line
 
     SteelArmUIAssets assets;
+    SettingsPages.Page[] pages = SettingsPages.All;
     RectTransform root;
     TMP_Text title;
     readonly List<Image> tabBacks = new List<Image>();
@@ -57,8 +58,10 @@ public class WristSettingsPanel : MonoBehaviour
     readonly List<(TMP_Text text, SettingsPages.Row row)> infoRows = new List<(TMP_Text, SettingsPages.Row)>();
 
     // Builds the panel on this GameObject (a RectTransform the size of the slot).
-    public void Build(SteelArmUIAssets uiAssets)
+    // pages: the tabs to show (default: the wrist menu, SettingsPages.All).
+    public void Build(SteelArmUIAssets uiAssets, SettingsPages.Page[] tabPages = null)
     {
+        pages = tabPages ?? SettingsPages.All;
         SettingsPages.RegisterCommandTopic();
         assets = uiAssets;
         root = (RectTransform)transform;
@@ -80,7 +83,7 @@ public class WristSettingsPanel : MonoBehaviour
         // Tabs
         RectTransform tabStrip = NewRect("Tabs", root);
         Place(tabStrip, TabTop, TabH);
-        int count = SettingsPages.All.Length;
+        int count = pages.Length;
         for (int i = 0; i < count; i++)
         {
             int index = i;
@@ -93,7 +96,7 @@ public class WristSettingsPanel : MonoBehaviour
             Image back = NewImage(t, ButtonBack, assets != null ? assets.round : null, 14f);
             tabBacks.Add(back);
 
-            int iconIndex = SettingsPages.All[i].icon;
+            int iconIndex = pages[i].icon;
             Sprite icon = assets != null && assets.tabIcons != null && iconIndex >= 0 && iconIndex < assets.tabIcons.Length
                 ? assets.tabIcons[iconIndex] : null;
             if (icon != null)
@@ -110,7 +113,7 @@ public class WristSettingsPanel : MonoBehaviour
             else
             {
                 // No icon: the tab's name, small.
-                TMP_Text label = NewText(t, Loc.T(SettingsPages.All[i].titleKey), 14f, Muted, FontStyles.Bold, TextAlignmentOptions.Center);
+                TMP_Text label = NewText(t, Loc.T(pages[i].titleKey), 14f, Muted, FontStyles.Bold, TextAlignmentOptions.Center);
                 Stretch(label.rectTransform, 2f, 0f, 2f, 0f);
                 label.enableAutoSizing = true;
                 label.fontSizeMin = 9f;
@@ -198,7 +201,7 @@ public class WristSettingsPanel : MonoBehaviour
 
     void Rebuild()
     {
-        SettingsPages.Page page = SettingsPages.All[tab];
+        SettingsPages.Page page = pages[tab];
         title.text = Loc.T(page.titleKey);
         Loc.ApplyFont(title);
         for (int i = 0; i < tabBacks.Count; i++)

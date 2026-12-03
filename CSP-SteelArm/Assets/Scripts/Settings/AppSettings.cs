@@ -47,6 +47,32 @@ public class AppSettings
                                                 // (one "Gizmos" switch sets both)
     public bool surfacePing = true;             // selecting an empty spot drops a ping on the real surface there
 
+    // ----- Action menu sizes (the separate "Action menu tuning" window; canvas units / degrees) -----
+    public float amInner = 150f;                // inner radius of the ring
+    public float amThickness = 100f;            // ring thickness (room for the labels)
+    public float amBaseArc = 135f;              // arc of the actions for up to 3 of them
+    public float amArcPerAction = 12f;          // + this for each action past 3 (never past the bottom vertical)
+    public float amGap = 1.6f;                  // between actions (2 x between common and own actions)
+    public float amCancelGap = 6f;              // between the cancel button and the first action
+    public float amHoverHold = 2f;              // a hovered action's target is this much larger (no flicker at borders)
+    public float amPop = 8f;                    // how far a hovered action pops out
+    public float amTextSize = 18f;
+    public float amScale = 1f;                  // whole menu size
+    public float amBorder = 4.5f;               // segment border width
+    public float amCorner = 12f;                // segment corner radius
+    public float amDepth = 18f;                 // how far behind the segments their back plates are
+
+    public static void ResetActionMenuSizes()
+    {
+        var d = new AppSettings();
+        AppSettings s = Current;
+        s.amInner = d.amInner; s.amThickness = d.amThickness; s.amBaseArc = d.amBaseArc; s.amArcPerAction = d.amArcPerAction;
+        s.amGap = d.amGap; s.amCancelGap = d.amCancelGap; s.amHoverHold = d.amHoverHold; s.amPop = d.amPop;
+        s.amTextSize = d.amTextSize; s.amScale = d.amScale;
+        s.amBorder = d.amBorder; s.amCorner = d.amCorner; s.amDepth = d.amDepth;
+        NotifyChanged();
+    }
+
     // ----- Not in the menu (kept for the code that reads them) -----
     public bool useTracking = true;
     public bool logScanStats = true;            // console: YOLO object statistics every few seconds
