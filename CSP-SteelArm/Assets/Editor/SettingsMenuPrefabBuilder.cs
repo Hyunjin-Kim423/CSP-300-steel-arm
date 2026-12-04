@@ -68,6 +68,23 @@ public static class SettingsMenuPrefabBuilder
             AssetDatabase.CreateAsset(assets, AssetsPath);
         }
         assets.settingsMenuPrefab = prefab;
+        // The wrist settings panel (WristSettingsPanel) is built at runtime from these.
+        assets.round = s_Round;
+        assets.roundOutline = s_RoundOutline;
+        assets.circle = s_Circle;
+        assets.tabIcons = new[]
+        {
+            LoadAtlasSprite("Assets/MRTemplateAssets/Sprites/Icons/UI_Icon_Atlas.png", "UI_Icon_Link"),           // connection
+            LoadAtlasSprite("Assets/MRTemplateAssets/Sprites/Icons/UI_Icon_Atlas.png", "UI_Icon_Tool"),           // debug
+            LoadAtlasSprite("Assets/MRTemplateAssets/Sprites/Icons/UI_Icon_Atlas.png", "UI_Icon_Person"),         // accessibility
+            LoadAtlasSprite("Assets/MRTemplateAssets/Sprites/Icons/Atlas_Icons_ARF_Features.png", "Icon_ARF_BoundingBox"), // view
+        };
+        assets.styleIcons = new[]
+        {
+            AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Images/Icons/IconSilhouette.png"),
+            AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Images/Icons/IconCube.png"),
+            AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Images/Icons/IconBox.png"),
+        };
         EditorUtility.SetDirty(assets);
         AssetDatabase.SaveAssets();
         Debug.Log($"[steelarm] Built {MenuPath} and {AssetsPath}. The left controller menu button opens it in play mode (M in the editor).");
@@ -522,6 +539,17 @@ public static class SettingsMenuPrefabBuilder
         Vector3 p = rect.localPosition;
         p.z = z;
         rect.localPosition = p;
+    }
+
+    static Sprite LoadAtlasSprite(string path, string name)
+    {
+        foreach (Object asset in AssetDatabase.LoadAllAssetsAtPath(path))
+        {
+            if (asset is Sprite sprite && sprite.name == name)
+                return sprite;
+        }
+        Debug.LogWarning($"[steelarm] Sprite {name} not found in {path} (the wrist panel shows the tab name instead).");
+        return null;
     }
 
     static Sprite LoadSprite(string file)

@@ -250,18 +250,10 @@ public static class RadialMenuPrefabBuilder
         return asset;
     }
 
+    // The object menu is now the code-built ActionMenu (ObjectMenuGenerator no longer takes a prefab).
+    // This builder only rebuilds the old prefabs; nothing in the scene uses them.
     static void AssignToScene(GameObject menuPrefab)
     {
-        var generator = Object.FindFirstObjectByType<ObjectMenuGenerator>(FindObjectsInactive.Include);
-        if (generator == null)
-        {
-            Debug.LogWarning("[steelarm] No ObjectMenuGenerator in the open scene. Assign Assets/Prefabs/RadialMenu.prefab to its UI Prefab manually.");
-            return;
-        }
-        Undo.RecordObject(generator, "Assign radial menu prefab");
-        generator._uiPrefab = menuPrefab;
-        EditorUtility.SetDirty(generator);
-        EditorSceneManager.MarkSceneDirty(generator.gameObject.scene);
-        Debug.Log($"[steelarm] Assigned {MenuPath} to {generator.name}. Save the scene to keep it.");
+        Debug.Log($"[steelarm] Built {MenuPath} (old radial menu, not used: the app opens ActionMenu).");
     }
 }

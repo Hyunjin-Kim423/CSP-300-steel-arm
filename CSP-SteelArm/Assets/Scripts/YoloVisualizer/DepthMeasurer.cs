@@ -43,6 +43,23 @@ public class DepthMeasurer
 
     public bool HasDepth => raycaster != null;
 
+    // A real surface along the ray (for the surface ping). The normal is snapped to straight up when the surface is
+    // nearly level (a desk), so the ping arrow stands upright; it faces the viewer when the depth gives no normal.
+    public bool RaycastSurface(Ray ray, out Vector3 point, out Vector3 normal)
+    {
+        point = normal = default;
+        if (raycaster == null)
+            return false;
+        rays++;
+        if (!raycaster.Raycast(ray, out var hit))
+            return false;
+        point = hit.point;
+        normal = hit.normalConfidence > 0.3f && hit.normal.sqrMagnitude > 0.5f ? hit.normal.normalized : -ray.direction;
+        if (Vector3.Angle(normal, Vector3.up) < 20f)
+            normal = Vector3.up;
+        return true;
+    }
+
     // host: the GameObject the raycast manager is added to if the scene has none.
     public DepthMeasurer(GameObject host)
     {

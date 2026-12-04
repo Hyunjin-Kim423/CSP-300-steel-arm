@@ -122,6 +122,7 @@ public class RadialMenu : MonoBehaviour
 
         FillInfo();
         BuildButtons();
+        AddClickCatcher();
         SetUpLines();
         SetUpStickInput();
 
@@ -140,6 +141,26 @@ public class RadialMenu : MonoBehaviour
     }
 
     // Plays the closing animation, then destroys the menu. Safe to call more than once.
+    // An invisible plate behind the whole menu: a click that slips between the buttons still counts as "on the
+    // menu", so it neither closes the menu nor drops a surface ping behind it.
+    void AddClickCatcher()
+    {
+        if (transform.Find("ClickCatcher") != null)
+            return;
+        var go = new GameObject("ClickCatcher", typeof(RectTransform));
+        go.layer = gameObject.layer;
+        var rect = (RectTransform)go.transform;
+        rect.SetParent(transform, false);
+        rect.SetAsFirstSibling();                       // behind everything else
+        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = hub != null ? hub.anchoredPosition : Vector2.zero;
+        float size = 2f * (buttonRadius + 60f);         // the ring of buttons (both sides) plus a button's size
+        rect.sizeDelta = new Vector2(size, size);
+        var image = go.AddComponent<Image>();
+        image.color = new Color(1f, 1f, 1f, 0f);        // invisible, but still hit by the UI rays
+        image.raycastTarget = true;
+    }
+
     public void Close()
     {
         if (isClosing)

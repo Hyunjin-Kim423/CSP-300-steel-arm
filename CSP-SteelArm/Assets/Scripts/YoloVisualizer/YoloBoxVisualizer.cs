@@ -9,6 +9,9 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 //
 //   Live mode   camera frames are sent continuously; the objects follow the real ones.
 //   Scan mode   A / X sends one camera frame; its objects stay where they were found until the next scan.
+// The mode is a setting (wrist menu > View > Scan mode, AppSettings.liveScan) and can be switched while running.
+// Scan mode still streams camera frames until the PC dashboard reports LOCK: the AprilTag alignment needs them.
+// Only the scan frame's YOLO result is used in scan mode, so the extra frames change nothing on screen.
 //
 // This component only connects the parts and holds the settings. The work is done in (Assets/Scripts/YoloVisualizer):
 //   CameraImagePublisher   sends camera frames to YOLO and remembers the camera pose of each
@@ -22,6 +25,8 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 //   ScanFrame              image position <-> world position for one camera frame
 //   OneEuroFilter3         position smoothing
 //   ControllerInput        buttons, aim ray, "is this hand on the UI?"
+//   UserHandFilter         ignores "person" results that are the user's own hand / arm
+//   PingMarker             the yellow surface ping (select an empty spot; wrist menu > Accessibility > Surface ping)
 //   ScanWaveEffect         the wave played while scanning
 //
 // Values that rarely need changing are constants at the top of the class that uses them.
@@ -30,7 +35,8 @@ public class YoloBoxVisualizer : MonoBehaviour
 {
     // ===================== Inspector =====================
 
-    [Tooltip("On: camera frames are sent continuously and the objects follow the real ones. Off: A / X scans once.")]
+    [Tooltip("Set from the settings (wrist menu > View > Scan mode) at start and whenever it changes. " +
+             "On: camera frames are sent continuously and the objects follow the real ones. Off: A / X scans once.")]
     public bool liveMode = true;
     [Tooltip("YOLO results topic.")]
     public string topicName = "/yolo/detections";
@@ -83,6 +89,8 @@ public class YoloBoxVisualizer : MonoBehaviour
     // ===================== State =====================
 
     public static YoloBoxVisualizer Instance { get; private set; }
+    // Fired on every select click with the object under the ray (null = empty space). Used by SelectedObjectPublisher.
+    public static event System.Action<ObjectCube> ObjectSelected;
 
     // Shown in the settings menu (Advanced): where the results come from, and the latest one.
     public string ResultSourceDescription
@@ -95,6 +103,9 @@ public class YoloBoxVisualizer : MonoBehaviour
     ObjectTracker tracker;
     XROrigin xrOrigin;
     ControllerInput[] controllers;
+    UserHandFilter handFilter;
+    PingMarker ping;
+    PingReticle[] reticles;     // one per hand: where a ping would land
     Material registeredFill;
     Material unregisteredFill;
     ObjectCube hovered;
@@ -125,8 +136,8 @@ public class YoloBoxVisualizer : MonoBehaviour
     void Start()
     {
         publisher = GetComponent<CameraImagePublisher>();
-        publisher.continuousPublish = liveMode; // scan mode: frames are only sent on request
         xrOrigin = FindAnyObjectByType<XROrigin>();
+        handFilter = new UserHandFilter();
         controllers = new[]
         {
             new ControllerInput("RightHand", InteractorHandedness.Right),
@@ -140,23 +151,67 @@ public class YoloBoxVisualizer : MonoBehaviour
 
         depth = new DepthMeasurer(gameObject);
         tracker = new ObjectTracker(this, depth, lineMaterial);
-        if (!liveMode && !TryGetComponent(out wave))
-            wave = gameObject.AddComponent<ScanWaveEffect>();
+        ping = new PingMarker(lineMaterial);
+        reticles = new[] { new PingReticle(lineMaterial, "PingReticle R"), new PingReticle(lineMaterial, "PingReticle L") };
 
         statsSince = Time.time;
+        ApplyScanMode(force: true);
+        AppSettings.Changed += OnSettingsChanged;
+    }
+
+    void OnSettingsChanged() => ApplyScanMode(force: false);
+
+    // Live <-> scan. The objects of the old mode are removed (scan objects don't follow, live ones would freeze).
+    void ApplyScanMode(bool force)
+    {
+        bool live = AppSettings.Current.liveScan;
+        if (!force && live == liveMode)
+            return;
+        liveMode = live;
+        publisher.continuousPublish = live; // scan mode: frames are only sent on request
+        if (!live && wave == null && !TryGetComponent(out wave))
+            wave = gameObject.AddComponent<ScanWaveEffect>();
+        scanPendingSince = -1f;
+        if (!force)
+        {
+            if (ObjectMenuGenerator._instance != null)
+                ObjectMenuGenerator._instance.CloseCurrent();
+            hovered?.SetHighlight(false, outlineColor);
+            hovered = null;
+            tracker.RemoveAll();
+        }
         Debug.Log("[steelarm] YOLO objects: " + (liveMode ? "live mode" : "scan mode (A / X)"));
     }
 
     void OnDestroy()
     {
+        AppSettings.Changed -= OnSettingsChanged;
+        handFilter?.Dispose();
+        ping?.Destroy();
+        if (reticles != null)
+            foreach (var r in reticles)
+                r.Destroy();
         if (controllers == null)
             return;
         foreach (var controller in controllers)
             controller.Dispose();
     }
 
+    // True once the PC dashboard reports the AprilTag LOCK (from /steelarm/status; stays true if the status stops).
+    static bool RobotLocked => DebugHud.Latest != null && DebugHud.Latest.lock_state == "OK";
+
     void Update()
     {
+        handFilter.Record(xrOrigin);   // where the user's hands are now (to recognize them in later results)
+        bool stream = liveMode || !RobotLocked;
+        if (publisher.continuousPublish != stream)
+        {
+            publisher.continuousPublish = stream;
+            if (!liveMode)
+                Debug.Log(stream ? "[steelarm] Scan mode: camera frames keep streaming until LOCK (the AprilTag needs them)"
+                                 : "[steelarm] Scan mode: LOCKED, camera frames are now sent only on A / X");
+        }
+
         if (liveMode)
             ClearIfSilent();
         else
@@ -165,6 +220,12 @@ public class YoloBoxVisualizer : MonoBehaviour
         Camera cam = Camera.main;
         Vector3 head = cam != null ? cam.transform.position : Vector3.zero;
         tracker.Animate(Time.time, Time.deltaTime, head, outlineColor, lineWidth * SoftLineWidthScale, fadeDuration);
+        if (!AppSettings.Current.surfacePing && ping.Visible)
+        {
+            ping.Hide();                            // ping turned off: stop sending; the arm goes back after
+            SelectedObjectPublisher.ClearPing();    // return_after_s (2 s in the object modes)
+        }
+        ping.Animate(Time.time, head);
 
         UpdateHover();
         foreach (var controller in controllers)
@@ -199,6 +260,9 @@ public class YoloBoxVisualizer : MonoBehaviour
                 return;
             handledScanTicks = ticks;
             scanPendingSince = -1f;
+            // Each scan starts over: every earlier object is removed (fades out), only this scan's objects are drawn.
+            // There is no "clear" button, so a wrong object from a scan would otherwise stay until it is in view again.
+            tracker.RemoveAll();
         }
         lastResultTime = Time.time;
         LastResultCount = msg.detections.Length;
@@ -208,10 +272,12 @@ public class YoloBoxVisualizer : MonoBehaviour
         if (!publisher.CameraAccess.IsPlaying || !publisher.TryGetFrame(msg.header.stamp, out var info))
             return;
         var frame = new ScanFrame(publisher.CameraAccess, info.cameraPose, info.imageSize);
-        tracker.Process(msg.detections, frame, scan, info.angularSpeed, Time.time);
+        long frameTicks = msg.header.stamp.sec * System.TimeSpan.TicksPerSecond + msg.header.stamp.nanosec / 100;
+        DetectionMsg[] detections = handFilter.Filter(msg.detections, frame, frameTicks);
+        tracker.Process(detections, frame, scan, info.angularSpeed, Time.time);
 
         if (scan)
-            Debug.Log($"[steelarm] Scan: {msg.detections.Length} result(s), {tracker.VisibleCount} object(s) shown");
+            Debug.Log($"[steelarm] Scan: {detections.Length} result(s), {tracker.VisibleCount} object(s) shown");
     }
 
     // Live: results stopped coming (YOLO node down?), so the objects on screen are stale.
@@ -250,6 +316,13 @@ public class YoloBoxVisualizer : MonoBehaviour
         }
     }
 
+    // Scan button on the wrist menu (scan mode; with hand tracking there is no A / X).
+    public void ScanFromMenu()
+    {
+        if (!liveMode)
+            RequestScan();
+    }
+
     void RequestScan()
     {
         if (Time.time - lastScanPress < ScanCooldown)
@@ -286,16 +359,27 @@ public class YoloBoxVisualizer : MonoBehaviour
     {
         ObjectCube pointed = null;
         float nearest = float.MaxValue;
-        foreach (var controller in controllers)
+        bool pingOn = AppSettings.Current.surfacePing;
+        for (int i = 0; i < controllers.Length; i++)
         {
-            if (controller.IsPointingAtUI())
+            var controller = controllers[i];
+            if (!controller.IsTracked || controller.IsPointingAtUI())
+            {
+                reticles[i].Hide();
                 continue;
-            ObjectCube hit = tracker.FindPointed(controller.AimRay(xrOrigin), out float distance);
+            }
+            Ray ray = controller.AimRay(xrOrigin);
+            ObjectCube hit = tracker.FindPointed(ray, out float distance);
             if (hit != null && distance < nearest)
             {
                 pointed = hit;
                 nearest = distance;
             }
+            // Aiming dot on the empty surface this hand points at (where a ping would land).
+            if (hit == null && pingOn && depth.RaycastSurface(ray, out Vector3 point, out Vector3 normal))
+                reticles[i].Show(point, normal);
+            else
+                reticles[i].Hide();
         }
         if (pointed == hovered)
             return;
@@ -307,8 +391,24 @@ public class YoloBoxVisualizer : MonoBehaviour
     void Select(Ray ray)
     {
         ObjectCube pointed = tracker.FindPointed(ray, out _);
-        if (pointed != null && ObjectMenuGenerator._instance != null)
-            ObjectMenuGenerator._instance.Open(MenuTarget.From(pointed, ColorFor(pointed)));
+        ObjectSelected?.Invoke(pointed);
+        if (pointed != null)
+        {
+            ping.Hide();       // one target at a time: the object replaces the ping
+            if (ObjectMenuGenerator._instance != null)
+                ObjectMenuGenerator._instance.Open(MenuTarget.From(pointed, ColorFor(pointed)));
+            return;
+        }
+        // Empty spot: the selected object is let go (ObjectSelected(null) above), so its menu closes too;
+        // with the surface ping on, a ping lands where the ray meets a real surface (depth).
+        if (ObjectMenuGenerator._instance != null)
+            ObjectMenuGenerator._instance.CloseCurrent();
+        ping.Hide();
+        if (AppSettings.Current.surfacePing && depth.RaycastSurface(ray, out Vector3 point, out Vector3 normal))
+        {
+            ping.Place(point, normal, Time.time);
+            SelectedObjectPublisher.SetPing(point);   // the arm points at it, like at a selected object
+        }
     }
 
     Color ColorFor(ObjectCube cube) => cube.registered ? boxColor : unregisteredColor;
@@ -349,9 +449,10 @@ public class YoloBoxVisualizer : MonoBehaviour
             int shown = tracker.VisibleCount;
             Debug.Log($"[steelarm] objects: {shown} shown, {tracker.Count - shown} tentative | last {seconds:0} s: {resultCount} results, " +
                       $"{depth.measurements} measurements, {depth.rays} depth rays ({depth.rays / seconds:0} rays/s), " +
-                      $"{tracker.cutOffResults} cut off by the image border, {tracker.duplicatesSkipped} duplicates skipped");
+                      $"{tracker.cutOffResults} cut off by the image border, {tracker.duplicatesSkipped} duplicates skipped, " +
+                      $"{handFilter.dropped} user's hand(s) ignored");
         }
-        resultCount = depth.measurements = depth.rays = tracker.cutOffResults = tracker.duplicatesSkipped = 0;
+        resultCount = depth.measurements = depth.rays = tracker.cutOffResults = tracker.duplicatesSkipped = handFilter.dropped = 0;
         statsSince = Time.time;
     }
 }

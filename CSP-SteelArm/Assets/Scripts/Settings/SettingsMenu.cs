@@ -6,13 +6,17 @@ using Unity.Robotics.ROSTCPConnector;
 using UnityEngine;
 using UnityEngine.UI;
 
-// The settings panel (left controller ≡ button, see SettingsMenuOpener).
-// Tabs on the left; the selected tab's rows on the right. Rows are made at runtime from the row templates in the prefab,
-// so the look of each row type is edited in one place. Every change is applied right away (AppSettings.Changed).
+// The settings panel. Tabs on the left; the selected tab's rows on the right. Rows are made at runtime from the row
+// templates in the prefab, so the look of each row type is edited in one place. Every change is applied right away
+// (AppSettings.Changed).
 //
-// Like the Quest OS windows, the panel opens in front of the player's gaze and then stays where it is; the bar under
-// it (SettingsGrabBar) carries it around. While it is open the surroundings are dimmed, and the scan results and
-// the object menu are hidden (YoloBoxVisualizer listens to OpenStateChanged).
+// Two ways to show it:
+//   Embedded (now)  on the hand (wrist) menu: WristDebugMenu puts the prefab there and calls Embed(). The hand menu
+//                   shows and hides it; no dimming, the scan results stay visible.
+//   Floating (old)  the left controller ≡ button (SettingsMenuOpener, turned off): opens in front of the gaze, the bar
+//                   under it (SettingsGrabBar) carries it, the surroundings are dimmed and the scan results hidden.
+//
+// The tabs and their rows: Build*Page() below. Texts: Loc.cs.
 public class SettingsMenu : MonoBehaviour
 {
     [Header("Parts (filled in by the prefab builder)")]
@@ -55,13 +59,10 @@ public class SettingsMenu : MonoBehaviour
     static readonly Color KnobOff = new Color(0.85f, 0.87f, 0.9f, 1f);
     static readonly Color DotOff = new Color(1f, 1f, 1f, 0.25f);
 
-    enum Tab { Scan, Menu, Display, Advanced, Language }
-    static readonly Tab[] Tabs = { Tab.Scan, Tab.Menu, Tab.Display, Tab.Advanced, Tab.Language };
-    static readonly string[] TabKeys = { "tab.scan", "tab.menu", "tab.display", "tab.advanced", "tab.language" };
 
     static AppSettings S => AppSettings.Current;
 
-    Tab tab = Tab.Scan;
+    int tab;            // index into SettingsPages.All
     Transform head;
     Vector3 baseScale;
     bool open;
@@ -69,12 +70,12 @@ public class SettingsMenu : MonoBehaviour
     bool unsaved;       // slider changes are saved when the panel closes
     Coroutine fade;
     readonly List<Action> refreshers = new List<Action>();
-    TMP_Text rosValue;
-    TMP_Text topicValue;
-    TMP_Text lastValue;
+    readonly List<(TMP_Text text, Func<string> value)> infoRows = new List<(TMP_Text, Func<string>)>();
     float nextStatusTime;
+    bool awake;
 
     public bool IsOpen => open;
+    public bool Embedded { get; private set; }
 
     // true while a settings panel is open; YoloBoxVisualizer hides the scan results and blocks scanning meanwhile.
     public static bool AnyOpen { get; private set; }
@@ -101,9 +102,42 @@ public class SettingsMenu : MonoBehaviour
         var canvas = GetComponent<Canvas>();
         if (canvas != null && canvas.worldCamera == null)
             canvas.worldCamera = Camera.main;
+        awake = true;
+        if (Embedded)
+            SetUpEmbedded();
     }
 
-    void OnEnable() => AppSettings.Changed += OnSettingsChanged;
+    // Shown by the hand menu instead of opening in front of the gaze. Call once, right after Instantiate.
+    public void Embed()
+    {
+        Embedded = true;
+        if (awake)          // otherwise Awake does it when the hand menu first shows the panel
+        {
+            SetUpEmbedded();
+            Rebuild();
+        }
+    }
+
+    void SetUpEmbedded()
+    {
+        canvasGroup.alpha = 1f;
+        canvasGroup.interactable = true;
+        canvasGroup.blocksRaycasts = true;
+        // Only the tabs and rows: no close / reset buttons, no carry bar, no "≡ opens" hint.
+        closeButton.gameObject.SetActive(false);
+        resetButton.gameObject.SetActive(false);
+        if (navHint != null)
+            navHint.gameObject.SetActive(false);
+        foreach (SettingsGrabBar bar in GetComponentsInChildren<SettingsGrabBar>(true))
+            bar.gameObject.SetActive(false);
+    }
+
+    void OnEnable()
+    {
+        AppSettings.Changed += OnSettingsChanged;
+        if (Embedded && awake)
+            Rebuild();      // the hand menu just showed it: current values
+    }
 
     void OnDisable()
     {
@@ -257,7 +291,7 @@ public class SettingsMenu : MonoBehaviour
 
     void Update()
     {
-        if (open && tab == Tab.Advanced && Time.unscaledTime >= nextStatusTime)
+        if ((open || Embedded) && infoRows.Count > 0 && Time.unscaledTime >= nextStatusTime)
         {
             nextStatusTime = Time.unscaledTime + 0.5f;
             UpdateStatus();
@@ -291,7 +325,7 @@ public class SettingsMenu : MonoBehaviour
     void OnSettingsChanged()
     {
         // Changes made elsewhere (reset, the thumbstick, ...) rebuild the page; our own changes refresh it in place.
-        if (!applying && open)
+        if (!applying && (open || Embedded) && isActiveAndEnabled)
             Rebuild();
     }
 
@@ -317,31 +351,28 @@ public class SettingsMenu : MonoBehaviour
         Loc.Set(resetLabel, "settings.reset");
         BuildTabs();
 
-        Loc.Set(pageTitle, tab == Tab.Advanced ? "page.advanced" : TabKeys[(int)tab]);
+        Loc.Set(pageTitle, SettingsPages.All[tab].titleKey);
         ClearChildren(rowRoot);
         refreshers.Clear();
-        rosValue = topicValue = lastValue = null;
+        infoRows.Clear();
 
-        switch (tab)
-        {
-            case Tab.Scan: BuildScanPage(); break;
-            case Tab.Menu: BuildMenuPage(); break;
-            case Tab.Display: BuildDisplayPage(); break;
-            case Tab.Advanced: BuildAdvancedPage(); break;
-            case Tab.Language: BuildLanguagePage(); break;
-        }
+        BuildPage();
+        UpdateStatus();
     }
 
     void BuildTabs()
     {
         ClearChildren(tabRoot);
-        for (int i = 0; i < Tabs.Length; i++)
+        // The prefab sized the tab strip for 5 tabs; fit it to the current count (48 px tabs, 6 px apart).
+        int count = SettingsPages.All.Length;
+        tabRoot.offsetMin = new Vector2(tabRoot.offsetMin.x, tabRoot.offsetMax.y - (count * 48f + (count - 1) * 6f));
+        for (int i = 0; i < count; i++)
         {
-            Tab t = Tabs[i];
+            int t = i;
             bool selected = t == tab;
             MenuButtonVisual button = Instantiate(tabTemplate, tabRoot);
             button.gameObject.SetActive(true);
-            button.SetLabel(Loc.T(TabKeys[i]));
+            button.SetLabel(Loc.T(SettingsPages.All[i].titleKey));
             Loc.ApplyFont(button.label);
             button.SetNormalColors(selected ? TabSelected : Clear, selected ? Color.white : Muted);
             button.SetHoverColors(selected ? TabSelected : HoverTint, Color.white);
@@ -358,53 +389,32 @@ public class SettingsMenu : MonoBehaviour
         }
     }
 
-    void BuildScanPage()
-    {
-        AddSegmented("scan.style", "scan.style.desc", Keys("opt.silhouette", "opt.box"),
-            () => S.silhouette ? 0 : 1, v => S.silhouette = v == 0);
-        AddSegmented("scan.replace", "scan.replace.desc", Keys("opt.inView", "opt.all"),
-            () => S.replaceOnlyInView ? 0 : 1, v => S.replaceOnlyInView = v == 0);
-        AddToggle("scan.wave", "scan.wave.desc", () => S.scanWave, v => S.scanWave = v);
-        AddSlider("scan.waveIntensity", 0f, 1f, 0.05f, () => S.waveIntensity, v => S.waveIntensity = v, v => $"{v * 100f:0}%");
-    }
+    // ---------- page ----------
 
-    void BuildMenuPage()
+    // The rows of the selected tab (SettingsPages).
+    void BuildPage()
     {
-        AddSlider("menu.yaw", 0f, 60f, 1f, () => S.menuYawAngle, v => S.menuYawAngle = v, v => $"{v:0}°");
-        AddSlider("menu.pitch", 0f, 45f, 1f, () => S.menuPitchAngle, v => S.menuPitchAngle = v, v => $"{v:0}°");
-        AddSlider("menu.distance", 0.3f, 1.2f, 0.05f, () => S.menuDistance, v => S.menuDistance = v, v => $"{v:0.00} m");
-        AddToggle("menu.mirror", "menu.mirror.desc", () => S.menuMirror, v => S.menuMirror = v);
-    }
-
-    void BuildDisplayPage()
-    {
-        AddSegmented("display.colors", "display.colors.desc", Keys("opt.greenRed", "opt.blueOrange"),
-            () => (int)S.colorScheme, v => S.colorScheme = (AppSettings.ColorScheme)v);
-        AddSlider("display.fill", 0f, 1f, 0.05f, () => S.fillAlpha, v => S.fillAlpha = v, v => $"{v * 100f:0}%");
-        AddSegmented("display.width", "display.width.desc", Keys("opt.thin", "opt.normal", "opt.thick"),
-            () => (int)S.outlineWidth, v => S.outlineWidth = (AppSettings.OutlineWidth)v);
-        AddToggle("display.label", "display.label.desc", () => S.showLabel, v => S.showLabel = v);
-    }
-
-    void BuildAdvancedPage()
-    {
-        AddSegmented("adv.scanMode", "adv.scanMode.desc", Keys("opt.button", "opt.live"),
-            () => (int)S.scanMode, v => S.scanMode = (AppSettings.ScanMode)v);
-        AddToggle("adv.tracking", "adv.tracking.desc", () => S.useTracking, v => S.useTracking = v,
-            () => S.scanMode == AppSettings.ScanMode.Live);
-        AddToggle("adv.log", "adv.log.desc", () => S.showLog, v => S.showLog = v);
-        rosValue = AddInfo("status.ros");
-        topicValue = AddInfo("status.topic");
-        lastValue = AddInfo("status.last");
-        UpdateStatus();
-    }
-
-    void BuildLanguagePage()
-    {
-        // Each language is written in itself, so "한국어" always uses the Korean font.
-        AddSegmented("lang.title", "lang.desc", new[] { "한국어", "English" },
-            () => (int)S.language, v => S.language = (AppSettings.Language)v,
-            rebuildAfterChange: true, koreanFont: new[] { true, false });
+        foreach (SettingsPages.Row row in SettingsPages.All[tab].rows)
+        {
+            SettingsPages.Row r = row;
+            if (!SettingsPages.IsVisible(r))
+                continue;
+            switch (r.kind)
+            {
+                case SettingsPages.Kind.Info:
+                    AddInfo(r.labelKey, () => SettingsPages.SafeValue(r));
+                    break;
+                case SettingsPages.Kind.Toggle:
+                    AddToggle(r.labelKey, r.descriptionKey, r.getBool, r.setBool);
+                    break;
+                case SettingsPages.Kind.Choice:
+                    AddSegmented(r.labelKey, r.descriptionKey, Keys(r.optionKeys), r.getIndex, r.setIndex);
+                    break;
+                case SettingsPages.Kind.Slider:
+                    AddSlider(r.labelKey, r.min, r.max, r.step, r.getFloat, r.setFloat, r.format);
+                    break;
+            }
+        }
     }
 
     static string[] Keys(params string[] keys)
@@ -530,28 +540,27 @@ public class SettingsMenu : MonoBehaviour
         });
     }
 
-    TMP_Text AddInfo(string captionKey)
+    // A read-only line; value is asked again twice a second while the page is shown. Long values wrap and shrink.
+    void AddInfo(string captionKey, Func<string> value)
     {
         SettingsRow row = AddRow(infoRowTemplate, captionKey, null);
+        var rect = (RectTransform)row.transform;
+        rect.sizeDelta = new Vector2(rect.sizeDelta.x, 56f);
         Loc.ApplyFont(row.value);
-        return row.value;
+        row.value.textWrappingMode = TextWrappingModes.Normal;
+        row.value.enableAutoSizing = true;
+        row.value.fontSizeMax = row.value.fontSize;
+        row.value.fontSizeMin = 10f;
+        infoRows.Add((row.value, value));
     }
 
     void UpdateStatus()
     {
-        if (rosValue == null)
-            return;
-
-        ROSConnection ros = ROSConnection.GetOrCreateInstance();
-        string state = !ros.HasConnectionThread ? Loc.T("status.notStarted")
-            : ros.HasConnectionError ? Loc.T("status.error") : Loc.T("status.connected");
-        rosValue.text = $"{state} · {ros.RosIPAddress}:{ros.RosPort}";
-
-        YoloBoxVisualizer visualizer = YoloBoxVisualizer.Instance;
-        topicValue.text = visualizer != null ? visualizer.ResultSourceDescription : Loc.T("status.none");
-        lastValue.text = visualizer != null && visualizer.LastResultTime >= 0f
-            ? Loc.F("status.lastValue", Time.time - visualizer.LastResultTime, visualizer.LastResultCount)
-            : Loc.T("status.none");
+        foreach (var (text, value) in infoRows)
+        {
+            try { text.text = value(); }
+            catch (Exception e) { text.text = "?"; Debug.LogWarning("[steelarm] Settings value failed: " + e.Message); }
+        }
     }
 
     static void ClearChildren(Transform parent)
