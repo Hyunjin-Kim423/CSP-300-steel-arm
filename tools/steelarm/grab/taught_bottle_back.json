@@ -1,0 +1,20 @@
+{
+ "name": "bottle_back",
+ "raw": {
+  "shoulder_pan": 1505,
+  "shoulder_lift": 1023,
+  "elbow_flex": 2810,
+  "wrist_flex": 2318,
+  "wrist_roll": 2037,
+  "gripper": 2308
+ },
+ "model_dist_cm": 19.0,
+ "model_height_cm": 22.8,
+ "hand_pitch_deg": 3,
+ "cap": [
+  0.515625,
+  0.5666666666666667,
+  0.2625,
+  0.24166666666666667
+ ]
+}

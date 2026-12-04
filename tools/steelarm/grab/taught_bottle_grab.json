@@ -1,0 +1,15 @@
+{
+ "name": "bottle_grab",
+ "raw": {
+  "shoulder_pan": 1505,
+  "shoulder_lift": 2011,
+  "elbow_flex": 2312,
+  "wrist_flex": 1871,
+  "wrist_roll": 2032,
+  "gripper": 2315
+ },
+ "model_dist_cm": 34.4,
+ "model_height_cm": 20.7,
+ "hand_pitch_deg": -1,
+ "cap": null
+}
