@@ -144,6 +144,46 @@ def solve_vertical_ik(psi_deg: float, reach_m: float, arm: PlanarArm = ARM, marg
     return phi1, phi2, phi3
 
 
+def tip_from_shoulder(phi1: float, phi2: float, phi3: float, arm: PlanarArm = ARM):
+    """Hand tip position from the shoulder axis, as (horizontal, vertical). The angles are in degrees."""
+    wx, wz = wrist_from_shoulder(phi1, phi2, arm)
+    th = math.radians(segment_pitches(phi1, phi2, phi3, arm)[2])
+    return wx + arm.hand * math.cos(th), wz + arm.hand * math.sin(th)
+
+
+def target_to_arm_plane(x: float, y: float, z: float, shoulder_x: float, shoulder_z: float, side: int = 1):
+    """Base frame point to the arm's vertical plane (horizontal, vertical), measured from the shoulder axis.
+
+    The plane is the vertical plane of the pan. Horizontal is positive in front of the arm.
+    side = -1 means the target is behind the arm, so the horizontal value is negative (same as wrist_aim_phi3).
+    """
+    return side * math.hypot(x, y) - shoulder_x, z - shoulder_z
+
+
+def solve_tip_ik(horizontal: float, vertical: float, hand_pitch_deg: float, arm: PlanarArm = ARM,
+                 margin_m: float = 0.01):
+    """Joint angles (phi1, phi2, phi3 in degrees, down is positive) so the hand TIP is at (horizontal, vertical).
+
+    The point is from the shoulder axis, in the arm's plane (see target_to_arm_plane).
+    hand_pitch_deg is the direction of the hand in degrees above the horizontal front (-90 = straight down).
+    The wrist must be at the tip minus the hand length along that direction.
+    This does NOT clamp. Returns None if the wrist can not be reached or the input is bad.
+    That is on purpose: a grasp at a wrong place is worse than no grasp.
+    Only the elbow-up solution is used (same as solve_vertical_ik).
+    """
+    if not all(math.isfinite(v) for v in (horizontal, vertical, hand_pitch_deg)):
+        return None
+    th = math.radians(hand_pitch_deg)
+    wx = horizontal - arm.hand * math.cos(th)
+    wz = vertical - arm.hand * math.sin(th)
+    d = math.hypot(wx, wz)
+    if not (abs(arm.l1 - arm.l2) + margin_m <= d <= arm.l1 + arm.l2 - margin_m):
+        return None
+    # Same two-link solution as the vertical IK. Only the wrist angle is different.
+    phi1, phi2, _ = solve_vertical_ik(math.degrees(math.atan2(wz, wx)), d, arm, margin_m)
+    return phi1, phi2, arm.a3 - phi1 - phi2 - hand_pitch_deg
+
+
 def in_limits(raw: float, lo: float, hi: float) -> bool:
     return lo <= raw <= hi
 
