@@ -4,13 +4,15 @@ Two commands (arm folded, torque off):
 1. `python3 find_bottle.py`: YOLO finds the bottle, gives its direction and distance (`found.json`).
 2. `python3 grab_cap.py found`: goes there, closes and lifts, then puts it back.
 
-The old way (`run.sh`, headset "grab" -> `grab_cap.py` with the bluish green cap) still works near the
-taught place. The headset does not use `find_bottle.py` yet.
+From the headset: `bash run.sh` (or `run.sh near`, `run.sh dry`). The app's Grab on a bottle runs the two
+commands. Only one bottle on the desk: the headset position is not used yet. (Only simulated, 2026-12-04.)
+The old cap color way is still `grab_cap.py` without `found`.
 
 | File | What |
 |---|---|
+| `start_grab.bat` | double click: attaches USB, sets the headset port, runs `run.sh` (default dry) |
 | `run.sh` | starts the endpoint, YOLO and the listener |
-| `grab_listener.py` | waits for Grab on a bottle from the app menu and runs `grab_cap.py` |
+| `grab_listener.py` | waits for Grab on a bottle, runs `find_bottle.py` then `grab_cap.py found` |
 | `grab_cap.py` | camera aim + straight approach + pick. Options are at the top of the file |
 | `cap_find.py` | finds the cap in a picture |
 | `teach_pose.py` | teach the two poses by hand (no torque) |

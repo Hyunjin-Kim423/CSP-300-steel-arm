@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start the ROS endpoint and YOLO for the headset, then wait for Grab. THIS CAN MOVE THE ARM.
-#   bash run.sh look     look only
-#   bash run.sh          pick up
+#   bash run.sh near     find, go 4 cm before the bottle, no closing
+#   bash run.sh          find and pick up
 #   bash run.sh dry      print only, the arm is never touched
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
