@@ -204,7 +204,9 @@ if use_cam and not measure:
         sys.exit("No cap_distance.json yet. Run with measure one time first. Nothing was moved.")
     distance = json.load(open(DISTANCE_FILE))
 
-calib = json.load(open(os.path.expanduser("~/.cache/huggingface/lerobot/calibration/robots/so_follower/my_follower_arm.json")))
+# The dashboard (modes 7 / 8) gives the calibration file and the port of the PC it runs on.
+calib = json.load(open(os.path.expanduser(os.environ.get(
+    "SO101_CALIB", "~/.cache/huggingface/lerobot/calibration/robots/so_follower/my_follower_arm.json"))))
 
 
 # True if the whole path and the lift are reachable and inside the safe range
@@ -277,7 +279,7 @@ if dry:
     sys.exit(0)
 
 ids = {j: calib[j]["id"] for j in NAMES}
-bus = FeetechBus("/dev/so101_follower", list(ids.values()))
+bus = FeetechBus(os.environ.get("SO101_PORT", "/dev/so101_follower"), list(ids.values()))
 bus.open()
 cam = None
 if use_cam:

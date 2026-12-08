@@ -33,6 +33,7 @@ Every program logs to `local/logs/session_<date>/<name>.log`. When one fails, it
 | `object_target.py` | Selected object (app) -> robot frame -> `/object_target_point` |
 | `record_ranges.py` | Arm calibration from the motors, read-only (`--from-limits`; the dashboard runs it on first use) |
 | `manual_arm.py` | Modes 5 / 6: the app's arm node, instead of arm_pointer: object menu actions (motions, point) and the manual panel |
+| `grab/` | DY's camera grab (find / pick up a bottle). Dashboard modes 7 / 8 run `grab/grab_listener.py` (see `grab/README.md`) |
 | `motions/` | Motions the object menu plays (`<action id>.json`, key poses in raw values); `record_motion.py <id>` saves here |
 | `motor_check.py` | Do the motors answer? Read-only ping of IDs 1..6 (the dashboard's Motors row, while the arm program is off) |
 | `record_pose.py` | Records a ready pose by hand, read-only (`--shared` writes the team file) |

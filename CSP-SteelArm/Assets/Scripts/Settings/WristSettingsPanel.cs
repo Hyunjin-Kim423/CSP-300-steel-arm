@@ -570,6 +570,28 @@ public class WristSettingsPanel : MonoBehaviour
     float AddButton(SettingsPages.Row row, float top)
     {
         RectTransform r = NewRow(row.labelKey, top, ButtonH, background: false);
+        if (row.sideRun != null)
+        {
+            // A square trash button on the right; the main button takes the rest of the row.
+            RectTransform side = NewRect("Clear", r);
+            side.anchorMin = new Vector2(1f, 0f);
+            side.anchorMax = new Vector2(1f, 1f);
+            side.pivot = new Vector2(1f, 0.5f);
+            side.sizeDelta = new Vector2(ButtonH, 0f);
+            Image sideBack = NewImage(side, ButtonBack, assets != null ? assets.round : null, 14f);
+            RectTransform iconRect = NewRect("Trash", side);
+            iconRect.anchorMin = iconRect.anchorMax = new Vector2(0.5f, 0.5f);
+            iconRect.sizeDelta = new Vector2(32f, 32f);
+            DrawTrash(iconRect.gameObject.AddComponent<VectorGraphic>(), Color.white);
+            var sideButton = side.gameObject.AddComponent<Button>();
+            sideButton.targetGraphic = sideBack;
+            SettingsPages.Row s = row;
+            sideButton.onClick.AddListener(() => s.sideRun?.Invoke());
+
+            RectTransform main = NewRect("Main", r);
+            Stretch(main, 0f, 0f, ButtonH + Gap, 0f);
+            r = main;
+        }
         Image back = NewImage(r, Accent, assets != null ? assets.round : null, 14f);
         TMP_Text label = NewText(r, Loc.T(row.labelKey), LabelSize, AccentText, FontStyles.Bold, TextAlignmentOptions.Center);
         Stretch(label.rectTransform, 8f, 0f, 8f, 0f);
@@ -578,6 +600,23 @@ public class WristSettingsPanel : MonoBehaviour
         SettingsPages.Row it = row;
         button.onClick.AddListener(() => it.run?.Invoke());
         return ButtonH;
+    }
+
+    // A small trash can (lid, handle, body with two lines), drawn in a 32 x 32 box around its center.
+    static void DrawTrash(VectorGraphic g, Color c)
+    {
+        g.Begin();
+        const float w = 2.6f;
+        g.Line(new Vector2(-11f, 9f), new Vector2(11f, 9f), w, c);            // lid
+        g.Line(new Vector2(-4f, 9f), new Vector2(-4f, 13f), w, c);            // handle
+        g.Line(new Vector2(-4f, 13f), new Vector2(4f, 13f), w, c);
+        g.Line(new Vector2(4f, 13f), new Vector2(4f, 9f), w, c);
+        g.Line(new Vector2(-8.5f, 5f), new Vector2(-7f, -13f), w, c);         // body
+        g.Line(new Vector2(-7f, -13f), new Vector2(7f, -13f), w, c);
+        g.Line(new Vector2(7f, -13f), new Vector2(8.5f, 5f), w, c);
+        g.Line(new Vector2(-2.5f, 1f), new Vector2(-2.5f, -9f), w, c);        // lines on the body
+        g.Line(new Vector2(2.5f, 1f), new Vector2(2.5f, -9f), w, c);
+        g.End();
     }
 
     // ---------- helpers ----------

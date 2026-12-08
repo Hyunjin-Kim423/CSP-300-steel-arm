@@ -94,6 +94,7 @@ public static class Loc
         { "view.style.desc", new[] { "사물 표시 모양", "How objects are drawn" } },
         { "opt.cube", new[] { "바운딩 큐브", "Bounding cube" } },
         { "view.scanNow", new[] { "지금 스캔", "Scan now" } },
+        { "view.clear", new[] { "Clear objects", "Clear objects" } },
         { "view.current", new[] { "현재: {0}", "Current: {0}" } },
         { "view.menuDistance", new[] { "사물 메뉴 거리", "Object menu distance" } },
         { "status.noDashboard", new[] { "대시보드 상태 없음", "No dashboard status" } },

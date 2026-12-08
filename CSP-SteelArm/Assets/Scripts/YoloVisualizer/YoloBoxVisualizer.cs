@@ -316,6 +316,20 @@ public class YoloBoxVisualizer : MonoBehaviour
         }
     }
 
+    // "Clear objects" on the wrist menu (View tab): removes every scanned object (they fade out), closes the
+    // object menu and lets go of the selected object. In live mode, objects still in view come back with the
+    // next results.
+    public void ClearAll()
+    {
+        if (ObjectMenuGenerator._instance != null)
+            ObjectMenuGenerator._instance.CloseCurrent();
+        hovered?.SetHighlight(false, outlineColor);
+        hovered = null;
+        ObjectSelected?.Invoke(null);
+        tracker.RemoveAll();
+        Debug.Log("[steelarm] Objects cleared from the wrist menu.");
+    }
+
     // Scan button on the wrist menu (scan mode; with hand tracking there is no A / X).
     public void ScanFromMenu()
     {

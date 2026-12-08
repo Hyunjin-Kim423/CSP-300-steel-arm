@@ -31,6 +31,9 @@ OBJECT_NODE = TOOLS / "object_target.py"
 RECORD_RANGES = TOOLS / "record_ranges.py"
 MOTOR_CHECK = TOOLS / "motor_check.py"
 MANUAL_NODE = TOOLS / "manual_arm.py"
+GRAB_LISTENER = TOOLS / "grab" / "grab_listener.py"
+TAUGHT_GRAB = TOOLS / "grab" / "taught_bottle_grab.json"  # the taught grab place (pan raw + distance from the base)   # modes 7 / 8: runs grab/grab_cap.py on Grab (it opens the arm port)
+CAMERA_DEV = "/dev/video0"                            # the arm camera (grab_cap.py opens camera 0)
 # Arm settings, loaded in this order (a later file wins; each file holds only what it changes):
 #   1. ros2_ws/src/arm_pointer/config/params.yaml          TEAM: all values (head mode uses only this)
 #   2. ros2_ws/src/arm_pointer/config/params_object.yaml   TEAM: object modes only (desk-side ready pose)
@@ -45,12 +48,14 @@ LOCAL_OBJECT = LOCAL / "arm_object.yaml"
 LOCAL_ARM = LOCAL / "arm_local.yaml"
 CALIB = LOCAL / "calibration" / "my_follower_arm.json"   # made from the motors by record_ranges.py --from-limits
 USB_ID = "1a86:55d3"
-MOTOR_CHECK_EVERY = 4.0     # seconds between motor pings while the arm program is not running
+MOTOR_CHECK_EVERY = 4.0
+CALIB_RETRY_S = 10.0        # seconds between tries to read the calibration from the motors while it is missing     # seconds between motor pings while the arm program is not running
 
 # Programs this launcher starts. One still running when a new session starts was left over by an earlier session
 # (e.g. its window was closed): it holds port 10000 or the arm's serial port, so the new one fails.
 LEFTOVER_PATTERNS = ("ros_tcp_endpoint", "yolo_bringup", "/yolo_ros/", "steelarm_calibration", "apriltag_node",
                      "image_proc/rectify_node", "arm_pointer", "object_target.py", "motor_check.py", "manual_arm.py",
+                     "grab_listener.py", "grab_cap.py",
                      "tools/steelarm/dashboard.py")
 
 MODES = {
@@ -60,6 +65,8 @@ MODES = {
     "4": ("object", True, "Check only: point at objects, DRY RUN (arm never moves)"),
     "5": ("manual", False, "App control: object menu actions (motions, point) + manual panel (wrist menu > Debug)"),
     "6": ("manual", True, "Check only: app control, DRY RUN (arm never moves; the app menus still work)"),
+    "7": ("grab", False, "Grab demo: Grab on a bottle in the app menu -> the arm camera aims and picks it up (DY's grab/)"),
+    "8": ("grab_look", False, "Grab check: like 7, but the arm only goes to the back pose and looks (moves the arm, no grab)"),
 }
 
 # ---------------------------------------------------------------- terminal helpers
@@ -267,6 +274,7 @@ class Dashboard:
         self.usb_note = "looking for the arm"
         self.calib_note = ""
         self.calib_tried_port = None
+        self.calib_tried_at = 0.0
         self.adb = {"state": "--", "note": "checking"}
         self.quest_serial = ""
         self.motors = {"state": "--", "note": "waiting for the arm USB port"}
@@ -278,6 +286,10 @@ class Dashboard:
         self.arm = {"note": "", "torque": False, "last": ""}
         self.object_note = ""
         self.manual_note = "open the app: wrist menu > Debug > Manual control"
+        self.grab_note = "select a bottle in the app, then Grab in its menu"
+        self.grab_guide = ""
+        self.ar_seen = 0.0          # time of the last selected-object point used for the AR check
+        self.ar_offset = None       # (cm farther, deg left) of the last AR check        # grab_cap.py's last word about the bottle (position, grabbed or not)
         self.quit = False
         self.arm_requested = False
         self.rescanning = False
@@ -285,6 +297,15 @@ class Dashboard:
         self.procs = {}
         self.ros = None
         self.aim_up = os.environ.get("AIM_UP")
+
+    @property
+    def no_lock(self):
+        """Modes whose arm program needs no LOCK: the app's manual panel / menu, or the arm camera (grab)."""
+        return self.kind in ("manual", "grab", "grab_look")
+
+    @property
+    def grab_mode(self):
+        return self.kind in ("grab", "grab_look")
 
     # ---------- events
     def event(self, text):
@@ -308,7 +329,96 @@ class Dashboard:
             self.lock.update(state="TODO", note="samples disagree: hold the headset still", last_progress=now(), disagree=True,
                              progress=f"{agree.group(1)}/{agree.group(2)}" if agree else self.lock["progress"])
 
+    def taught_grab_place(self):
+        """(distance from the base in m, direction in deg in base_link) of the taught grab place, or None."""
+        try:
+            taught = json.loads(TAUGHT_GRAB.read_text())
+            front, sign = 1976.0, -1
+            try:
+                import yaml
+                p = yaml.safe_load(PARAMS.read_text())["pointer_node"]["ros__parameters"]
+                front, sign = float(p.get("pan_front_raw", front)), int(p.get("pan_sign", sign))
+            except Exception:
+                pass
+            # The hand faces the target whose MIRRORED point gives this pan (object_target.py); so the target
+            # direction is the pan direction - 180 deg.
+            pan_deg = (float(taught["raw"]["shoulder_pan"]) - front) / sign * 360.0 / 4096.0
+            return float(taught["model_dist_cm"]) / 100.0, pan_deg - 180.0
+        except Exception:
+            return None
+
+    def grab_ar_check(self):
+        """Modes 7 / 8: when a bottle is selected in the app (and LOCKED), compare the AR position with the taught
+        grab place, before any Grab. A coarse check (the AR point is on the object's surface, plus the LOCK error);
+        the arm camera fixes the last cm."""
+        o = self.ros.object if self.ros else None
+        if not o or o[3] <= self.ar_seen:
+            return
+        new_selection = o[3] - self.ar_seen > 1.5   # object_target repeats the point for 1 s after a selection
+        self.ar_seen = o[3]
+        if not new_selection:
+            return
+        place = self.taught_grab_place()
+        if place is None:
+            return
+        x, y = -o[0], -o[1]          # /object_target_point is mirrored (-x, -y, z)
+        far_cm = (math.hypot(x, y) - place[0]) * 100.0
+        left_deg = (math.degrees(math.atan2(y, x)) - place[1] + 180.0) % 360.0 - 180.0
+        self.ar_offset = (far_cm, left_deg)
+        side = f"{abs(left_deg):.0f} deg {'left' if left_deg > 0 else 'right'}" if abs(left_deg) >= 3 else "centered"
+        inside = -7.0 <= far_cm <= 3.5 and abs(left_deg) <= 26.0
+        self.event(f"AR check: bottle {far_cm:+.1f} cm {'farther' if far_cm > 0 else 'nearer'}, {side} "
+                   f"(seen from behind the arm) -> {'inside' if inside else 'OUTSIDE'} the grab range "
+                   f"(-7..+3.5 cm, +-26 deg)")
+
+    def parse_grab_guide(self, line):
+        """grab_cap.py's camera and gripper lines -> what to do with the bottle (modes 7 / 8)."""
+        guide = None
+        m = re.search(r"bottle is ([+-]?[\d.]+) cm from the taught distance", line)
+        if m:
+            off = float(m.group(1))       # + = farther from the arm than the taught place
+            if self.ar_offset is not None:    # AR estimate vs camera estimate, for the analysis
+                f = LOCAL / "logs" / "grab_ar_vs_camera.csv"
+                new = not f.exists()
+                with open(f, "a") as out:
+                    if new:
+                        out.write("time,ar_farther_cm,ar_left_deg,camera_farther_cm\n")
+                    out.write(f"{datetime.now():%Y-%m-%d %H:%M:%S},{self.ar_offset[0]:.1f},{self.ar_offset[1]:.1f},{off:.1f}\n")
+            guide = (f"bottle position OK ({off:+.1f} cm)" if abs(off) <= 1.0 else
+                     f"move the bottle {abs(off):.1f} cm {'CLOSER to' if off > 0 else 'AWAY from'} the arm "
+                     f"(now {off:+.1f} cm; it reaches -7 to +3.5 cm)")
+        elif "too FAR" in line:
+            guide = "too far: the arm cannot reach -> move the bottle closer to the arm"
+        elif "too NEAR" in line:
+            guide = "too near -> move the bottle away from the arm"
+        elif "too far to the side" in line:
+            guide = "too far to the side -> put the bottle at the taught place, in front of the arm camera"
+        elif re.search(r"no cap in the picture|lost the cap|could not center the cap|part of the cap is outside", line):
+            guide = "camera cannot see the whole cap -> bottle at the taught place, cap facing the camera, enough light"
+        m = re.search(r"Present gripper raw (\d+) \(target (\d+)\)", line)
+        if m:
+            got, goal = int(m.group(1)), int(m.group(2))
+            guide = ("GRABBED NOTHING (gripper closed fully) -> check the bottle position with mode 8"
+                     if abs(got - goal) <= 20 else f"gripper is holding something (raw {got}, target {goal})")
+        if guide:
+            self.grab_note = self.grab_guide = guide
+            self.event(guide)
+
     def parse_arm(self, line):
+        if self.grab_mode:
+            for key, note in (("Grab received", "grab running: stay next to the arm (Q stops)"),
+                              ("waiting for the next Grab", "done: select a bottle, then Grab again"),
+                              ("waiting for Grab", "select a bottle in the app, then Grab in its menu")):
+                if key in line:
+                    if key == "Grab received":
+                        self.grab_guide = ""
+                    elif self.grab_guide:          # keep what the last try said about the bottle
+                        note = f"{note}  | last try: {self.grab_guide}"
+                    self.grab_note = note
+                    self.event(note)
+            if "can be picked up now" in line or "Cannot read the camera" in line or "Nothing was moved" in line:
+                self.event(line.split("] ")[-1][:110])
+            self.parse_grab_guide(line)
         m = re.search(r"action (start|done): (.*)", line)
         if m:
             self.event(f"action {m.group(1)}: {m.group(2)[:90]}")
@@ -354,7 +464,8 @@ class Dashboard:
                 if port != self.port:
                     self.event(f"arm USB port: {port}")
                 self.port, self.usb_note = port, os.path.realpath(port)
-                if not CALIB.exists() and self.calib_tried_port != port:
+                # Retry every CALIB_RETRY_S while it is missing (e.g. the motor power was off at the first try).
+                if not CALIB.exists() and (self.calib_tried_port != port or now() - self.calib_tried_at > CALIB_RETRY_S):
                     self.make_calibration(port)
                 self.check_motors(port)
             else:
@@ -408,6 +519,7 @@ class Dashboard:
     def make_calibration(self, port):
         """First run on a PC: read the arm's calibration from the motors (read-only) into local/calibration/."""
         self.calib_tried_port = port
+        self.calib_tried_at = now()
         self.calib_note = "reading the arm calibration from the motors ..."
         self.event("no arm calibration on this PC: reading it from the motors (read-only)")
         try:
@@ -418,7 +530,7 @@ class Dashboard:
                 self.event("arm calibration saved: local/calibration/my_follower_arm.json")
             else:
                 last = [l for l in (r.stdout + r.stderr).splitlines() if l.startswith("!!!")]
-                self.calib_note = (last[-1][4:] if last else "failed") + " -> fix it, then unplug/replug the arm USB"
+                self.calib_note = (last[-1][4:] if last else "failed") + f" -> fix it (motor power, cables); retrying every {CALIB_RETRY_S:.0f} s"
         except Exception as e:
             self.calib_note = f"calibration read failed: {e}"[:90]
 
@@ -507,7 +619,8 @@ class Dashboard:
                           "threshold:=0.3", "input_image_topic:=/quest/camera/image_raw",
                           "use_debug:=False"], cwd=UNITY_DIR)   # debug_node only draws images, and crashes (cv_bridge)
         self.start_head_target()
-        if self.kind in ("object", "manual"):   # manual: the menu actions turn toward the selected object
+        # manual: the menu actions turn toward the selected object; grab: the AR position check (needs LOCK)
+        if self.kind in ("object", "manual", "grab", "grab_look"):
             self.add("object_target", ["python3", OBJECT_NODE], parse=self.parse_object)
 
     def start_head_target(self):
@@ -546,6 +659,9 @@ class Dashboard:
     def arm_cmd(self):
         if self.kind == "manual":   # tools/steelarm/manual_arm.py instead of arm_pointer (one program uses the arm)
             return ["python3", MANUAL_NODE, "--port", self.port] + (["--dry"] if self.dry else [])
+        if self.grab_mode:          # DY's grab listener; its grab_cap.py opens the port given here
+            return ["env", f"SO101_PORT={self.port}", f"SO101_CALIB={CALIB}", "python3", GRAB_LISTENER] + \
+                   (["look"] if self.kind == "grab_look" else [])
         cmd = ["ros2", "run", "arm_pointer", "pointer_node", "--ros-args", "--params-file", PARAMS]
         if self.kind == "object":
             cmd += ["--params-file", PARAMS_OBJECT]
@@ -573,6 +689,11 @@ class Dashboard:
 
     def target_state(self):
         """(state, note, ok_for_arm)"""
+        if self.grab_mode:          # the app only says "grab"; the arm camera finds the bottle
+            arm = self.procs.get("arm")
+            if not (arm and arm.running):
+                return "--", "starts with the arm (arm folded at rest, torque off)", True
+            return "TODO", self.grab_note, True
         if self.kind == "manual":   # no target and no LOCK needed: the app's manual panel sends the joints
             arm = self.procs.get("arm")
             if not (arm and arm.running):
@@ -605,7 +726,9 @@ class Dashboard:
             reasons.append("missing files")
         if self.motors["state"] == "FAIL":
             reasons.append(self.motors["note"])
-        if not self.dry and self.kind != "manual":
+        if self.grab_mode and not os.path.exists(CAMERA_DEV):
+            reasons.append(f"no arm camera ({CAMERA_DEV}): attach it to WSL with usbipd")
+        if not self.dry and not self.no_lock:
             if self.lock["state"] != "OK":
                 reasons.append("not LOCKED yet")
             ts, tnote, ok = self.target_state()
@@ -682,8 +805,12 @@ class Dashboard:
                     if now() - self.t0 > 40:
                         note += "  (no detection yet: is the tag covered, e.g. by a cable? enough light?)"
             R.append(("LOCK", st, note))
+        if self.grab_mode:
+            cam = os.path.exists(CAMERA_DEV)
+            R.append(("Arm camera", "OK" if cam else "TODO", f"{CAMERA_DEV} found" if cam else
+                      "not in WSL: PowerShell  usbipd list  ->  usbipd attach --wsl --busid <camera busid>"))
         ts, tnote, _ = self.target_state()
-        R.append(({"head": "Target", "object": "Object"}.get(self.kind, "Manual"), ts, tnote))
+        R.append(({"head": "Target", "object": "Object", "grab": "Grab", "grab_look": "Grab"}.get(self.kind, "Manual"), ts, tnote))
         # arm
         arm = self.procs.get("arm")
         if arm and arm.running:
@@ -694,9 +821,9 @@ class Dashboard:
         elif self.dry:
             R.append(("Arm", "WAIT", "dry run starts when the arm USB port is found"))
         else:
-            ready = self.port and not missing and (self.lock["state"] == "OK" or self.kind == "manual")
+            ready = self.port and not missing and (self.lock["state"] == "OK" or self.no_lock)
             R.append(("Arm", "TODO" if ready else "--", "press [Y] to enable torque and start" if ready else
-                      "waits for USB + files" + ("" if self.kind == "manual" else " + LOCK")))
+                      "waits for USB + files" + ("" if self.no_lock else " + LOCK")))
         return R
 
     def proc_row(self, label, name, ok_note):
@@ -791,6 +918,8 @@ class Dashboard:
         tty.setcbreak(fd)
         try:
             while not self.quit:
+                if self.grab_mode:
+                    self.grab_ar_check()
                 while self.ros.commands:
                     if self.ros.commands.popleft() == "rescan_tag":
                         self.rescan_tag()

@@ -33,6 +33,7 @@ public static class SettingsPages
         public Action<float> setFloat;
         public Func<float, string> format;
         public Action run;                // Button
+        public Action sideRun;            // Button: a square trash-icon button on its right (e.g. Scan now | clear)
         public Func<bool> visible;        // optional: the row is shown only while this is true
     }
 
@@ -57,7 +58,10 @@ public static class SettingsPages
             {
                 Choice("view.scan", "view.scan.desc", new[] { "opt.live", "opt.button" },
                     () => S.liveScan ? 0 : 1, v => S.liveScan = v == 0),
-                Button("view.scanNow", () => YoloBoxVisualizer.Instance?.ScanFromMenu(), visible: () => !S.liveScan),
+                // Scan mode: "Scan now" with a small clear (trash) button beside it; live mode: a full "Clear objects".
+                new Row { kind = Kind.Button, labelKey = "view.scanNow", run = () => YoloBoxVisualizer.Instance?.ScanFromMenu(),
+                          sideRun = () => YoloBoxVisualizer.Instance?.ClearAll(), visible = () => !S.liveScan },
+                Button("view.clear", () => YoloBoxVisualizer.Instance?.ClearAll(), visible: () => S.liveScan),
                 IconChoice("view.style", new[] { "opt.silhouette", "opt.cube", "opt.box" },
                     () => (int)S.objectStyle, v => S.objectStyle = (AppSettings.ObjectStyle)v),
                 // The object (radial) menu's distance; the open menu moves at once. The thumbstick changes it too.
