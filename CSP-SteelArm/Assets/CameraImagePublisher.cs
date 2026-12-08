@@ -262,11 +262,14 @@ public class CameraImagePublisher : MonoBehaviour
         ros.Publish(cameraPoseTopic, new PoseStampedMsg { header = header, pose = new PoseMsg { position = new PointMsg(rosPose.position.x, rosPose.position.y, rosPose.position.z), orientation = new QuaternionMsg(rosPose.rotation.x, rosPose.rotation.y, rosPose.rotation.z, rosPose.rotation.w) } });
     }
 
+    // A point in the Unity world -> the same point in the ROS world (quest_world): (right, up, forward) -> (forward, left, up).
+    public static Vector3 UnityWorldPointToRos(Vector3 p) => new Vector3(p.z, -p.x, p.y);
+
     static Pose UnityWorldCameraToRos(Pose unity)
     {
         // Unity world (right, up, forward; LH) -> ROS world (forward, left, up; RH).
         // Camera local Unity -> ROS optical is (right, down, forward). Full basis conversion is validated in ROS tests.
-        var p = unity.position; return new Pose(new Vector3(p.z, -p.x, p.y), new Quaternion(unity.rotation.z, -unity.rotation.x, unity.rotation.y, unity.rotation.w).normalized);
+        var p = unity.position; return new Pose(UnityWorldPointToRos(p), new Quaternion(unity.rotation.z, -unity.rotation.x, unity.rotation.y, unity.rotation.w).normalized);
     }
 
     public bool TryGetFrame(TimeMsg stamp, out FrameInfo frame)

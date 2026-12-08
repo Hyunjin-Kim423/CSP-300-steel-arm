@@ -216,7 +216,7 @@ public class RadialMenu : MonoBehaviour
             button.SetLabel(actions[i]);
             button.SetHoverColors(target.color, DarkText);
             string method = actions[i];
-            button.Button.onClick.AddListener(() => RobotActionRegistry.ExecuteAction(method));
+            button.Button.onClick.AddListener(() => RobotActionRegistry.ExecuteAction(method, target));
             AddButton((RectTransform)button.transform, angle);
         }
 
