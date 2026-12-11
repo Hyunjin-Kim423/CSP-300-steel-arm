@@ -10,7 +10,7 @@ setup(
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml"]),
         ("share/" + package_name + "/config", ["config/params.yaml"]),
-        ("share/" + package_name + "/launch", ["launch/pointer.launch.py"]),
+        ("share/" + package_name + "/launch", ["launch/pointer.launch.py", "launch/grab.launch.py"]),
     ],
     install_requires=["setuptools"],
     zip_safe=True,
@@ -22,6 +22,7 @@ setup(
     entry_points={
         "console_scripts": [
             "pointer_node = arm_pointer.pointer_node:main",
+            "grab_command_node = arm_pointer.grab_command_node:main",
         ],
     },
 )

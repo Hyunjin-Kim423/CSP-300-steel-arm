@@ -3,8 +3,9 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.XR.Templates.MR;
 
-// Starts the app with a controller button instead of the CoachingUI "Start" button.
-// Does exactly what that button's OnClick did:
+// Starts the app with a controller button (B / Y) as well as the CoachingUI "Start" button.
+// The Start button stays clickable for hand tracking (poke it with a finger, or point at it and pinch).
+// Both do the same as that button's OnClick:
 //   GoalManager.CloseTooltipOnly()        closes the coaching UI and turns on passthrough
 //   YoloBoxVisualizer.SubscribeROS()      starts receiving YOLO results
 //
@@ -18,8 +19,9 @@ public class StartWithControllerButton : MonoBehaviour
         "<XRController>{RightHand}/{SecondaryButton}",
         "<XRController>{LeftHand}/{SecondaryButton}"
     };
-    [Tooltip("Keep the CoachingUI Start button clickable as well (its label is left as it is).")]
-    public bool keepStartButton = false;
+    [Tooltip("Only the controller buttons start the app: the CoachingUI Start button is disabled " +
+             "(then there is no way to start with hand tracking).")]
+    public bool controllerOnly = false;
 
     InputAction startAction;
     GoalManager goalManager;
@@ -57,22 +59,32 @@ public class StartWithControllerButton : MonoBehaviour
         if (button == null)
             return;
 
-        if (keepStartButton)
-        {
-            button.onClick.AddListener(() => started = true); // clicking it also counts as started
-            return;
-        }
         hintLabel = label;
+        hintLabel.enableAutoSizing = true;   // the hint is longer than "Start"
+        hintLabel.fontSizeMax = hintLabel.fontSize;
+        hintLabel.fontSizeMin = Mathf.Min(10f, hintLabel.fontSize);
         ShowHint();
         AppSettings.Changed += ShowHint; // the language can be changed before starting
-        button.interactable = false;
+
+        if (controllerOnly)
+        {
+            button.interactable = false;
+            return;
+        }
+        // Clicking runs the button's own OnClick (the start); here it only counts as started.
+        button.onClick.AddListener(() =>
+        {
+            started = true;
+            startAction.Disable();
+            Debug.Log("[steelarm] Started with the Start button.");
+        });
     }
 
-    // Hint on the CoachingUI Start button ("B 또는 Y를 누르세요" / "Press B or Y").
+    // Hint on the CoachingUI Start button: "B / Y 또는 누르기" / "B / Y or tap" ("B 또는 Y를 누르세요" if controller only).
     void ShowHint()
     {
         if (!started && hintLabel != null)
-            Loc.Set(hintLabel, "start.hint");
+            Loc.Set(hintLabel, controllerOnly ? "start.hint" : "start.hintTap");
     }
 
     void Update()

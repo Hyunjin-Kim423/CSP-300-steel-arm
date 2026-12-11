@@ -36,6 +36,13 @@ public class ObjectSilhouette
     public float LastUpdateTime { get; private set; } = float.NegativeInfinity;
     public Vector3 Position => root.transform.position;
 
+    // Not drawn this frame (the 3D box is shown instead). Call after Render: Render keeps the position current.
+    public void Hide()
+    {
+        if (root.activeSelf)
+            root.SetActive(false);
+    }
+
     // Half the width of the outline in meters (keeps the menu from covering the object).
     public float HalfWidth
     {

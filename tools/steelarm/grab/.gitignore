@@ -1,0 +1,4 @@
+# camera pictures made while running
+*.jpg
+__pycache__/
+found.json

@@ -1,0 +1,20 @@
+{
+ "name": "observe",
+ "raw": {
+  "shoulder_pan": 1955,
+  "shoulder_lift": 966,
+  "elbow_flex": 2188,
+  "wrist_flex": 3173,
+  "wrist_roll": 2025,
+  "gripper": 2050
+ },
+ "model_dist_cm": 6.5,
+ "model_height_cm": 23.6,
+ "hand_pitch_deg": -13,
+ "cap": [
+  0.5890625,
+  0.058333333333333334,
+  0.128125,
+  0.11666666666666667
+ ]
+}

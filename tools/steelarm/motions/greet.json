@@ -1,0 +1,95 @@
+{
+ "name": "greet",
+ "recorded": "2026-11-30 21:49",
+ "note": "Key poses in raw motor values (0..4095). 'seconds' = time to reach this pose from the previous one. Played by tools/steelarm/play_motion.py; edit the numbers freely.",
+ "keyframes": [
+  {
+   "seconds": 2.0,
+   "raw": {
+    "shoulder_pan": 1923,
+    "shoulder_lift": 1075,
+    "elbow_flex": 3068,
+    "wrist_flex": 774,
+    "wrist_roll": 2018,
+    "gripper": 2031
+   }
+  },
+  {
+   "seconds": 2.0,
+   "raw": {
+    "shoulder_pan": 1920,
+    "shoulder_lift": 2448,
+    "elbow_flex": 1684,
+    "wrist_flex": 774,
+    "wrist_roll": 2019,
+    "gripper": 2032
+   }
+  },
+  {
+   "seconds": 1.0,
+   "raw": {
+    "shoulder_pan": 1920,
+    "shoulder_lift": 2447,
+    "elbow_flex": 1685,
+    "wrist_flex": 1189,
+    "wrist_roll": 2016,
+    "gripper": 2032
+   }
+  },
+  {
+   "seconds": 0.6,
+   "raw": {
+    "shoulder_pan": 1920,
+    "shoulder_lift": 2436,
+    "elbow_flex": 1685,
+    "wrist_flex": 1188,
+    "wrist_roll": 2014,
+    "gripper": 2605
+   }
+  },
+  {
+   "seconds": 0.6,
+   "raw": {
+    "shoulder_pan": 1919,
+    "shoulder_lift": 2434,
+    "elbow_flex": 1685,
+    "wrist_flex": 1188,
+    "wrist_roll": 2015,
+    "gripper": 2093
+   }
+  },
+  {
+   "seconds": 0.6,
+   "raw": {
+    "shoulder_pan": 1920,
+    "shoulder_lift": 2408,
+    "elbow_flex": 1686,
+    "wrist_flex": 1188,
+    "wrist_roll": 2016,
+    "gripper": 2567
+   }
+  },
+  {
+   "seconds": 0.6,
+   "raw": {
+    "shoulder_pan": 1919,
+    "shoulder_lift": 2409,
+    "elbow_flex": 1686,
+    "wrist_flex": 1188,
+    "wrist_roll": 2016,
+    "gripper": 2047
+   }
+  },
+  {
+   "seconds": 3.0,
+   "raw": {
+    "shoulder_pan": 1927,
+    "shoulder_lift": 970,
+    "elbow_flex": 3069,
+    "wrist_flex": 774,
+    "wrist_roll": 2020,
+    "gripper": 2046
+   }
+  }
+ ]
+}

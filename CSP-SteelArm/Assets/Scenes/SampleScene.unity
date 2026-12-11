@@ -2386,7 +2386,7 @@ MonoBehaviour:
   bindings:
   - <XRController>{RightHand}/{SecondaryButton}
   - <XRController>{LeftHand}/{SecondaryButton}
-  keepStartButton: 0
+  controllerOnly: 0
 --- !u!4 &1652390495
 Transform:
   m_ObjectHideFlags: 0
@@ -2446,7 +2446,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e2072e809b54f734693c0fab5adffdaa, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MRUIGenerator
-  _uiPrefab: {fileID: 5061615300026727706, guid: 66088d4a24277f84d95458ea6dec8bf2, type: 3}
 --- !u!1001 &1766750150
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -3004,50 +3003,6 @@ MonoBehaviour:
       m_PostInfinity: 2
       m_RotationOrder: 4
     m_Variable: {fileID: 0}
---- !u!1 &1830833705
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1830833707}
-  - component: {fileID: 1830833706}
-  m_Layer: 0
-  m_Name: RobotActionDataParser
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1830833706
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1830833705}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 45baaa319b62b2942adb642d023b0c1f, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::RobotActionDataParser
---- !u!4 &1830833707
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1830833705}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &1834277762 stripped
 MonoBehaviour:
   m_CorrespondingSourceObject: {fileID: 9177915868812651432, guid: 86a5bf68cb51f4e44bd3893bd22a2ba7, type: 3}
@@ -4338,5 +4293,4 @@ SceneRoots:
   - {fileID: 529913392}
   - {fileID: 1090538583}
   - {fileID: 1722322173}
-  - {fileID: 1830833707}
   - {fileID: 1652390495}

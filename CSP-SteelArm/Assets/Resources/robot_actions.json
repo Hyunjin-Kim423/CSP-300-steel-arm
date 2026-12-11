@@ -1,0 +1,28 @@
+{
+    "__comment__": [
+        "Robot actions of the object menu (ActionCatalog.cs).",
+        "actions: id (sent to the robot), label (menu text), kind: point / motion / grab.",
+        "  A motion plays tools/steelarm/motions/<id>.json on the arm, after turning toward the object.",
+        "common: shown first for EVERY object (orange). objects: each class's own actions (green), after the common ones.",
+        "A class listed under objects is drawn as registered."
+    ],
+    "actions": [
+        { "id": "point", "label": "Point", "kind": "point" },
+        { "id": "greet", "label": "Greet", "kind": "motion" },
+        { "id": "wave", "label": "Wave", "kind": "motion" },
+        { "id": "handshake", "label": "Handshake", "kind": "motion" },
+        { "id": "grab", "label": "Grab", "kind": "grab" },
+        { "id": "push", "label": "Push", "kind": "motion" }
+    ],
+    "common": [ "point", "greet" ],
+    "objects": [
+        { "name": "person", "actions": [ "wave", "handshake" ] },
+        { "name": "cup", "actions": [ "grab", "push" ] },
+        { "name": "bottle", "actions": [ "grab", "push" ] },
+        { "name": "apple", "actions": [ "grab" ] },
+        { "name": "banana", "actions": [ "grab" ] },
+        { "name": "orange", "actions": [ "grab" ] },
+        { "name": "remote", "actions": [ "grab" ] },
+        { "name": "cell phone", "actions": [ "grab" ] }
+    ]
+}

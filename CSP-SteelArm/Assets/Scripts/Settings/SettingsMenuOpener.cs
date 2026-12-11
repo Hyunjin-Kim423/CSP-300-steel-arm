@@ -9,10 +9,13 @@ public class SettingsMenuOpener : MonoBehaviour
     SettingsMenu menu;
     bool warned;
 
+    // Off: the debug switches moved to the hand (wrist) menu (WristDebugMenu). The panel code is kept for later.
+    public static bool Enabled = false;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void CreateIfMissing()
     {
-        if (FindAnyObjectByType<SettingsMenuOpener>() == null)
+        if (Enabled && FindAnyObjectByType<SettingsMenuOpener>() == null)
             new GameObject(nameof(SettingsMenuOpener)).AddComponent<SettingsMenuOpener>();
     }
 

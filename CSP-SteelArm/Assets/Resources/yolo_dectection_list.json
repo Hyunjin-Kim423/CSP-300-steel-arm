@@ -19,34 +19,47 @@
             "actions": 
             [
                 "Point",
-                "Grab",
-                "Pull"
-            ]
-        },
-        {
-            "name": "mouse",
-            "actions": 
-            [
-                "Point",
-                "Grab",
-                "Click"
-            ]
-        },
-        {
-            "name": "chair",
-            "actions": 
-            [
-                "Push",
                 "Grab"
             ]
         },
         {
-            "name": "book",
+            "name": "apple",
             "actions": 
             [
                 "Point",
-                "Grab",
-                "Pull"
+                "Grab"
+            ]
+        },
+        {
+            "name": "banana",
+            "actions": 
+            [
+                "Point",
+                "Grab"
+            ]
+        },
+        {
+            "name": "orange",
+            "actions": 
+            [
+                "Point",
+                "Grab"
+            ]
+        },
+        {
+            "name": "remote",
+            "actions": 
+            [
+                "Point",
+                "Grab"
+            ]
+        },
+        {
+            "name": "cell phone",
+            "actions": 
+            [
+                "Point",
+                "Grab"
             ]
         }
     ]

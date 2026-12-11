@@ -299,7 +299,7 @@ public class ObjectTracker
         var cube = new ObjectCube(nextSerial++, det.class_name, lineMaterial)
         {
             detection = det,
-            registered = RobotActionRegistry.GetActions(det.class_name) != null,
+            registered = ActionCatalog.IsRegistered(det.class_name),
             predictWhenDrawn = !scan,
             rotation = m.Facing,
             createdTime = now,
