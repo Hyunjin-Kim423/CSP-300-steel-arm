@@ -106,13 +106,13 @@ In the app: left controller menu button → Settings → **Debug** tab → turn 
    WSL starts, the arm USB is plugged in and registered with usbipd (it asks and registers it if needed),
    and adb sees the headset. Problems are shown with what to do, and you can re-check, skip or quit.
    If two devices with the arm's USB chip are plugged in (e.g. a leader arm), unplug the other one.
-2. Choose a mode: `1` follow the headset, `2` point at the selected object, `3` / `4` the same as dry run (the arm never moves). **Start with 3.**
+2. Choose a mode: `1` points at the selected object; `2` is the dry-run version (the arm never moves). **Start with 2.**
 3. Follow the dashboard. Rows that need you show `>>` and what to do:
    - Arm USB: attached automatically. On the first run the arm calibration is read from the motors (read-only) into `local/calibration/`.
    - Headset (adb): `adb reverse` and stay-awake are set automatically.
    - App stream: start the app on the headset.
    - LOCK: look at the AprilTag from the front, 0.4–0.5 m, until `LOCKED`.
-4. Modes 1/2: when everything is OK, press **[Y]** to enable the arm. Quit with **[Q]** or **Ctrl+C**: the arm folds first, then torque off.
+4. Mode 1: when everything is OK, press **[Y]** to enable the arm. Quit with **[Q]** or **Ctrl+C**: the arm folds first, then torque off.
 5. Optional: `start_steelarm.bat logcat` also opens a Unity logcat tab.
 
 ---

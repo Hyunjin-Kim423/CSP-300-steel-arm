@@ -7,7 +7,7 @@ rem      and the arm, attaches the arm USB, sets adb reverse and keeps the heads
 rem   Every program logs to local\logs\session_<date>\ ; the window shows a status table.
 rem
 rem   start_steelarm.bat           choose the mode on screen
-rem   start_steelarm.bat 2         start mode 2 directly (1 head, 2 object, 3/4 dry run)
+rem   start_steelarm.bat 1         point at a selected object; use 2 for dry run
 rem   start_steelarm.bat logcat    also open a Unity logcat tab
 rem   start_steelarm.bat nocheck   skip the preflight
 rem ============================================================

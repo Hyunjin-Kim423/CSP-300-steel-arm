@@ -69,21 +69,6 @@ public static class RobotActionRegistry
         // send somewhat signal to ROS here
     }
 
-    public static void Handshake(MenuTarget target)
-    {
-
-    }
-
-    public static void Push(MenuTarget target)
-    {
-
-    }
-
-    public static void Wave(MenuTarget target)
-    {
-
-    }
-
     // Sends the object's position to ROS. ROS only checks if the arm can reach it (it does not move yet).
     public static void Grab(MenuTarget target)
     {

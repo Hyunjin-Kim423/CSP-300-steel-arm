@@ -1,8 +1,8 @@
 # CSP-300 SteelArm
 
-This project uses a Meta Quest headset to control an SO-101 robot arm.
+This project uses a Meta Quest headset to select objects for an SO-101 robot arm.
 
-The Quest sends camera images and position data to ROS 2. We use an AprilTag on the robot base to find where the robot is. After calibration, the robot arm can point at the headset or a target.
+The Quest sends camera images and position data to ROS 2. We use an AprilTag on the robot base to find where the robot is. After calibration, the robot arm can point at a selected target.
 
 ## How It Works
 

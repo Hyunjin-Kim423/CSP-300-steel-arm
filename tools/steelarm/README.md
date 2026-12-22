@@ -32,8 +32,7 @@ Every program logs to `local/logs/session_<date>/<name>.log`. When one fails, it
 | `steelarm.sh`, `ros_env.sh` | WSL entry point; ROS environment shared by all tools |
 | `object_target.py` | Selected object (app) -> robot frame -> `/object_target_point` |
 | `record_ranges.py` | Arm calibration from the motors, read-only (`--from-limits`; the dashboard runs it on first use) |
-| `manual_arm.py` | Modes 5 / 6: the app's arm node, instead of arm_pointer: object menu actions (motions, point) and the manual panel |
-| `motions/` | Motions the object menu plays (`<action id>.json`, key poses in raw values); `record_motion.py <id>` saves here |
+| `../dev/manual_control/` | Archived manual-panel experiment; not loaded by the production launcher |
 | `motor_check.py` | Do the motors answer? Read-only ping of IDs 1..6 (the dashboard's Motors row, while the arm program is off) |
 | `record_pose.py` | Records a ready pose by hand, read-only (`--shared` writes the team file) |
 | `pose_snapshot.py` | Read-only: raw values + model part directions at each Enter, to check joint zero values against side photos |
@@ -48,7 +47,7 @@ The dashboard starts `arm_pointer` with these files, in this order (**a later fi
 
 | # | File | Committed | Used in |
 |---|---|---|---|
-| 1 | `ros2_ws/src/arm_pointer/config/params.yaml` | yes | every mode (the head modes use only this) |
+| 1 | `ros2_ws/src/arm_pointer/config/params.yaml` | yes | every runtime mode |
 | 2 | `ros2_ws/src/arm_pointer/config/params_object.yaml` | yes | object modes: desk-side ready pose, `target_side: 1` |
 | 3 | `local/arm_object.yaml` | no | object modes, this PC only (`record_pose.py` without `--shared`) |
 | 4 | `local/arm_local.yaml` | no | every mode, this PC only: try a value here first |
@@ -79,10 +78,9 @@ The source files are read directly, so editing them needs no rebuild. The arm ca
 It gets its own log and an automatic FAIL row with the error line if you add `R.append(self.proc_row("My node", "my_node", "running"))`.
 `parse` receives every new log line, for progress text.
 
-**A mode:** add an entry to `MODES` (key, target kind, dry run, title). Today the target kind decides
-which programs start (`start_programs`), the arm options (`arm_cmd`) and the target row (`target_state`).
-A planned "free mode" (the app's object menu chooses an action: point, grab, wave, ...) will replace this
-`if kind == ...` logic with one action dispatcher; the current modes stay as debug modes.
+**A mode:** add an entry to `MODES` (key, target kind, dry run, title). The production launcher intentionally
+keeps only object pointing and its dry-run counterpart; add an experimental mode only when it directly supports
+the pick workflow.
 
 **Something the app should show:** put it in a row (above), or add a field to the JSON in `Dashboard.send_status()`
 and read it in `CSP-SteelArm/Assets/Scripts/Settings/DebugHud.cs` (class `Status`).
@@ -95,15 +93,3 @@ and read it in `CSP-SteelArm/Assets/Scripts/Settings/DebugHud.cs` (class `Status
 - If the app restarts or the headset recenters after LOCK, the lock is wrong: quit and start again.
 
 
-## Adding a motion to the object menu
-
-1. Record it: `python3 tools/steelarm/record_motion.py <id>` (pose by hand, Enter per key pose) -> `tools/steelarm/motions/<id>.json`.
-   Try it alone first: `python3 tools/steelarm/play_motion.py <id> --slow` (dashboard off).
-2. Add it to the app: `CSP-SteelArm/Assets/Resources/robot_actions.json`:
-   `"actions"` gets `{ "id": "<id>", "label": "<menu text>", "kind": "motion" }`, and `"common"` (every object)
-   or an object's `"actions"` gets `"<id>"`. This file is inside the app: rebuild it.
-   (Re-recording a motion that is already in the menu needs no rebuild.)
-3. Dashboard mode 5: select an object, pick the action. The arm turns toward the object (shoulder_pan),
-   plays the key poses, and goes back to where it was.
-   The turn moves every pose's pan by (object pan - first pose's pan). If the motion was recorded facing another
-   way, set `"facing_pan_raw"` in its file (the pan at which it faces forward), or `"turn": false`.

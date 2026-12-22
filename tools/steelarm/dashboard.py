@@ -30,9 +30,8 @@ UNITY_DIR = REPO / "CSP-SteelArm"          # yolov8n-seg.pt lives here (the YOLO
 OBJECT_NODE = TOOLS / "object_target.py"
 RECORD_RANGES = TOOLS / "record_ranges.py"
 MOTOR_CHECK = TOOLS / "motor_check.py"
-MANUAL_NODE = TOOLS / "manual_arm.py"
 # Arm settings, loaded in this order (a later file wins; each file holds only what it changes):
-#   1. ros2_ws/src/arm_pointer/config/params.yaml          TEAM: all values (head mode uses only this)
+#   1. ros2_ws/src/arm_pointer/config/params.yaml          TEAM: shared arm values
 #   2. ros2_ws/src/arm_pointer/config/params_object.yaml   TEAM: object modes only (desk-side ready pose)
 #   3. local/arm_object.yaml    THIS PC only: object modes (record_pose.py without --shared)
 #   4. local/arm_local.yaml     THIS PC only: every mode (try a value here before changing a team file)
@@ -50,16 +49,12 @@ MOTOR_CHECK_EVERY = 4.0     # seconds between motor pings while the arm program 
 # Programs this launcher starts. One still running when a new session starts was left over by an earlier session
 # (e.g. its window was closed): it holds port 10000 or the arm's serial port, so the new one fails.
 LEFTOVER_PATTERNS = ("ros_tcp_endpoint", "yolo_bringup", "/yolo_ros/", "steelarm_calibration", "apriltag_node",
-                     "image_proc/rectify_node", "arm_pointer", "object_target.py", "motor_check.py", "manual_arm.py",
+                     "image_proc/rectify_node", "arm_pointer", "object_target.py", "motor_check.py",
                      "tools/steelarm/dashboard.py")
 
 MODES = {
-    "1": ("head", False, "Follow the headset"),
-    "2": ("object", False, "Point at the selected object"),
-    "3": ("head", True, "Check only: follow the headset, DRY RUN (arm never moves)"),
-    "4": ("object", True, "Check only: point at objects, DRY RUN (arm never moves)"),
-    "5": ("manual", False, "App control: object menu actions (motions, point) + manual panel (wrist menu > Debug)"),
-    "6": ("manual", True, "Check only: app control, DRY RUN (arm never moves; the app menus still work)"),
+    "1": ("object", False, "Point at the selected object"),
+    "2": ("object", True, "Check only: point at objects, DRY RUN (arm never moves)"),
 }
 
 # ---------------------------------------------------------------- terminal helpers
@@ -277,7 +272,6 @@ class Dashboard:
                      "progress": "", "rejected": 0, "disagree": False, "spread": ""}   # details for the app
         self.arm = {"note": "", "torque": False, "last": ""}
         self.object_note = ""
-        self.manual_note = "open the app: wrist menu > Debug > Manual control"
         self.quit = False
         self.arm_requested = False
         self.rescanning = False
@@ -314,11 +308,6 @@ class Dashboard:
             self.event(f"action {m.group(1)}: {m.group(2)[:90]}")
         elif "not available yet" in line or "no motion file" in line or "no selected object" in line:
             self.event(line.split("] ")[-1][:110])
-        if "manual panel connected" in line:
-            self.manual_note = "panel connected: the arm follows the app's manual panel"
-            self.event("manual panel connected")
-        elif "no message from the manual panel" in line:
-            self.manual_note = "open the app: wrist menu > Debug > Manual control (arm holds its pose)"
         if "Torque ENABLED" in line:
             self.arm["torque"] = True
             self.event("arm torque ON")
@@ -507,7 +496,7 @@ class Dashboard:
                           "threshold:=0.3", "input_image_topic:=/quest/camera/image_raw",
                           "use_debug:=False"], cwd=UNITY_DIR)   # debug_node only draws images, and crashes (cv_bridge)
         self.start_head_target()
-        if self.kind in ("object", "manual"):   # manual: the menu actions turn toward the selected object
+        if self.kind == "object":
             self.add("object_target", ["python3", OBJECT_NODE], parse=self.parse_object)
 
     def start_head_target(self):
@@ -544,8 +533,6 @@ class Dashboard:
         threading.Thread(target=work, daemon=True).start()
 
     def arm_cmd(self):
-        if self.kind == "manual":   # tools/steelarm/manual_arm.py instead of arm_pointer (one program uses the arm)
-            return ["python3", MANUAL_NODE, "--port", self.port] + (["--dry"] if self.dry else [])
         cmd = ["ros2", "run", "arm_pointer", "pointer_node", "--ros-args", "--params-file", PARAMS]
         if self.kind == "object":
             cmd += ["--params-file", PARAMS_OBJECT]
@@ -573,11 +560,6 @@ class Dashboard:
 
     def target_state(self):
         """(state, note, ok_for_arm)"""
-        if self.kind == "manual":   # no target and no LOCK needed: the app's manual panel sends the joints
-            arm = self.procs.get("arm")
-            if not (arm and arm.running):
-                return "--", "starts with the arm", True
-            return ("OK" if self.manual_note.startswith("panel connected") else "TODO"), self.manual_note, True
         if self.lock["state"] != "OK":
             return "--", "waiting for LOCK", False
         if self.kind == "head":
@@ -899,7 +881,7 @@ def choose_mode():
     for k, (_, _, text) in MODES.items():
         print(f"  {k}  {text}")
     while True:
-        k = input(f"\nChoose a mode [1-{len(MODES)}]: ").strip()
+        k = input("\nChoose a mode [1-2]: ").strip()
         if k in MODES:
             return k
 

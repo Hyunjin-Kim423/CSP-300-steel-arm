@@ -82,8 +82,6 @@ public static class SettingsPages
             {
                 Info("dbg.selected", SelectedText),
                 Info("dbg.joints", JointsText),
-                // Opens the manual control panel (dashboard modes 5 / 6 move the arm with it).
-                Button("dbg.manual", () => WristDebugMenu.OpenManual()),
                 // A separate floating window with the object action menu's sizes.
                 Button("dbg.menuTuning", ActionMenuTuningWindow.Toggle),
             }
