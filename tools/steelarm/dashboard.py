@@ -450,6 +450,10 @@ class Dashboard:
         return None
 
     def adb_loop(self):
+        # Quest can drop ADB reverse and its awake policy after a USB reconnect or
+        # a display sleep.  Keep repairing those *after* the user has authorised
+        # this PC; no script can bypass Quest's USB-debugging approval prompt.
+        last_keepalive = 0.0
         while not self.quit:
             if not shutil.which("adb.exe"):
                 self.adb = {"state": "FAIL", "note": "adb.exe not reachable from WSL (add platform-tools to the Windows PATH)"}
@@ -465,18 +469,24 @@ class Dashboard:
                 else:
                     serial = devs[0]
                     self.quest_serial = serial
-                    rev = subprocess.run(["adb.exe", "reverse", "--list"], capture_output=True, text=True, timeout=10).stdout
-                    if "tcp:10000" not in rev:
-                        subprocess.run(["adb.exe", "reverse", "tcp:10000", "tcp:10000"], capture_output=True, timeout=10)
-                        self.event("adb reverse tcp:10000 set")
+                    adb = ["adb.exe", "-s", serial]
+                    # Reapply unconditionally: reverse --list can be stale while
+                    # the headset is coming back from sleep.
+                    subprocess.run(adb + ["reverse", "tcp:10000", "tcp:10000"], capture_output=True, timeout=10)
                     if serial not in self.adb_done_serials:
-                        # Keep the headset awake when it is not worn: if it sleeps, Quest can recenter and the LOCK breaks.
-                        subprocess.run(["adb.exe", "shell", "setprop", "debug.oculus.guardian_pause", "1"], capture_output=True, timeout=10)
-                        subprocess.run(["adb.exe", "shell", "am", "broadcast", "-a", "com.oculus.vrpowermanager.prox_close"],
+                        self.event("adb reverse tcp:10000 set")
+                    # Refresh the policy periodically as Quest can discard it on
+                    # sleep.  These are best-effort: a retail headset may reject
+                    # one of them, but reverse/reconnect still keep working.
+                    if serial not in self.adb_done_serials or now() - last_keepalive >= 30:
+                        subprocess.run(adb + ["shell", "svc", "power", "stayon", "true"], capture_output=True, timeout=10)
+                        subprocess.run(adb + ["shell", "setprop", "debug.oculus.guardian_pause", "1"], capture_output=True, timeout=10)
+                        subprocess.run(adb + ["shell", "am", "broadcast", "-a", "com.oculus.vrpowermanager.prox_close"],
                                        capture_output=True, timeout=10)
                         self.adb_done_serials.add(serial)
-                        self.event("headset: reverse port + stay-awake set")
-                    self.adb = {"state": "OK", "note": f"{serial}: port 10000 reversed, stays awake"}
+                        last_keepalive = now()
+                        self.event("headset: reverse port + stay-awake refreshed")
+                    self.adb = {"state": "OK", "note": f"{serial}: port 10000 auto-repaired; stay-awake refreshed"}
             except Exception as e:
                 self.adb = {"state": "FAIL", "note": f"adb error: {e}"[:90]}
             time.sleep(5)
