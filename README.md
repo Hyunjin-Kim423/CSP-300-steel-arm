@@ -4,6 +4,28 @@ This project uses a Meta Quest headset to control an SO-101 robot arm.
 
 The Quest sends camera images and position data to ROS 2. We use an AprilTag on the robot base to find where the robot is. After calibration, the robot arm can point at the headset or a target.
 
+## CSP300 scope: Quest-selected object pick
+
+The project goal is a safe workflow in which a user selects an object in Quest and the SO-101 picks it up. This branch
+keeps the foundations required for that goal:
+
+- Quest-to-ROS camera, pose, and command transport
+- AprilTag-based `LOCK` alignment between Quest and the robot base
+- YOLO detection, object selection, and object coordinates in `base_link`
+- Arm calibration, joint limits, motor-health checks, dry-run mode, and safe shutdown
+- Grasp-target reachability validation
+
+The final pick executor is the remaining implementation work. It must perform these steps in order:
+
+1. Receive a selected-object pick command from the Quest UI.
+2. Validate the target frame, reachability, joint limits, and safety bounds.
+3. Move through a pre-grasp pose and approach the target slowly.
+4. Close the gripper, lift the object, and return to a safe pose.
+5. Report progress, cancellation, and failures back to the Quest UI; disable torque safely on exit.
+
+Head-follow control, canned greet/wave motions, and the Quest manual joint panel are development experiments rather
+than part of this delivery path.
+
 ## How It Works
 
 ```text
