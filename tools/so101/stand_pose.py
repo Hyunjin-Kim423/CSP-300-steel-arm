@@ -11,7 +11,7 @@ DRY RUN BY DEFAULT: nothing is written to the servos unless --execute is given.
   python3 stand_pose.py --execute            # moves the arm (torque on!)
 
 Ctrl+C once: lower to the rest pose now, then torque off.  Ctrl+C twice: torque off immediately (arm may fall).
-Uses arm_pointer.feetech_bus / arm_pointer.mapping from ~/dev_ws/src/arm_pointer (system python, no lerobot/torch).
+Uses the arm_pointer checkout in this repository (system python, no lerobot/torch).
 """
 import argparse
 import json
@@ -21,11 +21,16 @@ import sys
 import time
 from pathlib import Path
 
+_REPO_ARM_POINTER = Path(__file__).resolve().parents[2] / "ros2_ws/src/arm_pointer"
+if _REPO_ARM_POINTER.exists():
+    sys.path.insert(0, str(_REPO_ARM_POINTER))
+
 try:
     from arm_pointer.feetech_bus import BusError, FeetechBus
     from arm_pointer.mapping import deg_s_to_ticks_per_s, step_toward
 except ImportError:
-    sys.path.insert(0, str(Path.home() / "dev_ws/src/arm_pointer"))
+    sys.path.insert(0, str(_REPO_ARM_POINTER if _REPO_ARM_POINTER.exists()
+                           else Path.home() / "dev_ws/src/arm_pointer"))
     from arm_pointer.feetech_bus import BusError, FeetechBus
     from arm_pointer.mapping import deg_s_to_ticks_per_s, step_toward
 from scservo_sdk import COMM_SUCCESS  # importable once feetech_bus has put scs_sdk on sys.path
