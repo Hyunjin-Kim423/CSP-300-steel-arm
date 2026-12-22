@@ -7,7 +7,7 @@
     ],
     "actions": [
         { "id": "point", "label": "Point", "kind": "point" },
-        { "id": "grab", "label": "Grab", "kind": "grab" }
+        { "id": "grab", "label": "Grab (planned)", "kind": "grab" }
     ],
     "common": [ "point" ],
     "objects": [

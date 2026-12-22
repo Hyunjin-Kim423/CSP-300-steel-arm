@@ -9,7 +9,7 @@ using UnityEngine.XR.Interaction.Toolkit.UI;
 //
 //         [ X ]  <- cancel: fixed size and place at the top
 //              [ Point ]   common actions (orange border), from robot_actions.json "common"
-//   CUP ______ [ Greet ]
+//   CUP ______ [ Point ]
 //   Confidence [ Grab  ]   the object's own actions (green border)
 //      /       [ Push  ]
 //     o  <- object

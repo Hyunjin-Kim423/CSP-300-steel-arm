@@ -9,10 +9,36 @@
 $ErrorActionPreference = 'Continue'
 $ArmId = '1a86:55d3'          # CH343 USB-serial chip on the SO-101 board (the leader arm uses the same chip!)
 $problems = @()
+$rows = [ordered]@{
+    'WSL' = @('WAIT', 'checking')
+    'Robot arm' = @('WAIT', 'checking')
+    'Headset (adb)' = @('WAIT', 'checking')
+}
+$currentRow = ''
+
+function Draw-Preflight {
+    Clear-Host
+    Write-Host ''
+    Write-Host '  SteelArm preflight' -ForegroundColor Cyan
+    Write-Host '  ------------------------------------------------------------'
+    foreach ($entry in $rows.GetEnumerator()) {
+        $tag, $text = $entry.Value
+        $color = switch ($tag) {
+            ' OK ' { 'Green' }
+            'FAIL' { 'Red' }
+            ' !! ' { 'Yellow' }
+            default { 'DarkYellow' }
+        }
+        Write-Host ('  {0,-14} [' -f $entry.Key) -NoNewline
+        Write-Host $tag -ForegroundColor $color -NoNewline
+        Write-Host ('] {0}' -f $text)
+    }
+    Write-Host '  ------------------------------------------------------------'
+}
 
 function Say($tag, $text, $color) {
-    Write-Host ('  [{0}] ' -f $tag) -ForegroundColor $color -NoNewline
-    Write-Host $text
+    $rows[$currentRow] = @($tag, $text)
+    Draw-Preflight
 }
 function Ok($t)   { Say ' OK ' $t Green }
 function Warn($t) { Say ' !! ' $t Yellow }
@@ -20,7 +46,10 @@ function Bad($t)  { Say 'FAIL' $t Red }
 
 function Ask($question, $keys) {
     while ($true) {
-        $k = (Read-Host "      $question").Trim().ToUpper()
+        Draw-Preflight
+        $answer = Read-Host "      $question"
+        if ($null -eq $answer) { return 'Q' }  # non-interactive caller: do not loop forever
+        $k = $answer.Trim().ToUpper()
         if ($k -eq '' -and $keys.Count -gt 0) { $k = $keys[0] }
         if ($keys -contains $k) { return $k }
     }
@@ -41,16 +70,16 @@ function Get-UsbDevices {
     return $rows
 }
 
-Write-Host ''
-Write-Host '  SteelArm preflight' -ForegroundColor Cyan
-Write-Host '  ------------------------------------------------------------'
+Draw-Preflight
 
 # ---------------------------------------------------------------- 1. WSL
+$currentRow = 'WSL'
 & wsl.exe -e true 2>$null
 if ($LASTEXITCODE -eq 0) { Ok 'WSL starts' }
 else { Bad 'WSL does not start. Install it: wsl --install -d Ubuntu-24.04 (see README_allSetup.md)'; $problems += 'WSL' }
 
 # ---------------------------------------------------------------- 2. robot arm (usbipd)
+$currentRow = 'Robot arm'
 if (-not (Get-Command usbipd -ErrorAction SilentlyContinue)) {
     Bad 'usbipd is not installed: winget install usbipd   (then open a new window)'
     $problems += 'usbipd'
@@ -92,6 +121,7 @@ if (-not (Get-Command usbipd -ErrorAction SilentlyContinue)) {
 }
 
 # ---------------------------------------------------------------- 3. headset (adb)
+$currentRow = 'Headset (adb)'
 if (-not (Get-Command adb -ErrorAction SilentlyContinue)) {
     Bad 'adb is not found: install Android platform-tools and add it to PATH'
     $problems += 'adb'
@@ -110,7 +140,7 @@ if (-not (Get-Command adb -ErrorAction SilentlyContinue)) {
 }
 
 # ---------------------------------------------------------------- result
-Write-Host '  ------------------------------------------------------------'
+Draw-Preflight
 if ($problems.Count -eq 0) {
     Write-Host '  All set. Starting the dashboard...' -ForegroundColor Green
     Start-Sleep -Seconds 1

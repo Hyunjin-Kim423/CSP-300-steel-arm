@@ -6,15 +6,14 @@ using UnityEngine;
 
 // The robot actions the object menu offers, from Assets/Resources/robot_actions.json:
 //
-//   "actions": every action once: id (sent to the robot), label (menu text), kind ("point", "motion", "grab")
+//   "actions": every action once: id (sent to the robot), label (menu text), kind ("point", "grab")
 //   "common":  action ids every object's menu shows first (orange)
 //   "objects": per YOLO class, its own action ids (green), shown after the common ones
 //
 // A class listed under "objects" is "registered" (drawn in the registered color). The menu of any object is
 // common + its own. Pressing an action sends it to the robot side:
-//   /steelarm/action  (std_msgs/String, JSON)  {"action": "wave", "kind": "motion", "object": "cup"}
-// For a "motion" action the arm node plays tools/steelarm/motions/<id>.json, so a new motion needs no app build:
-// record it, save it under that name, add the id here.
+//   /steelarm/action  (std_msgs/String, JSON)  {"action": "grab", "kind": "grab", "object": "cup"}
+// The pick executor is not implemented yet; the UI labels this action as planned until that node is added.
 public static class ActionCatalog
 {
     public const string ActionTopic = "/steelarm/action";
