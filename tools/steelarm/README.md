@@ -56,6 +56,39 @@ The dashboard starts `arm_pointer` with these files, in this order (**a later fi
 The source files are read directly, so editing them needs no rebuild. The arm calibration
 (`local/calibration/my_follower_arm.json`) is per PC and is read from the motors on first use.
 
+## Quest over Wi-Fi
+
+The existing Quest app can use the same `127.0.0.1:10000` connection over wireless ADB;
+it does not need a Unity rebuild. The Quest and Windows PC must be on the same trusted network.
+The robot arm still needs its own USB connection.
+
+With the Quest connected by USB and USB debugging authorized, run in Windows PowerShell:
+
+```powershell
+adb devices -l
+adb -s <USB_SERIAL> shell ip -4 addr show wlan0
+adb -s <USB_SERIAL> tcpip 5555
+adb connect <QUEST_WIFI_IP>:5555
+adb devices -l
+adb -s <QUEST_WIFI_IP>:5555 reverse tcp:10000 tcp:10000
+```
+
+Replace `<USB_SERIAL>` with the serial shown by `adb devices -l` and `<QUEST_WIFI_IP>`
+with the `inet` address for Quest's `wlan0`, without the `/...` suffix. If prompted,
+put on the headset and authorize USB debugging. Confirm that the Wi-Fi address is listed
+as `device`, not `unauthorized`, before disconnecting the Quest USB cable.
+
+Start `CSP-SteelArm/start_steelarm.bat` as usual and choose DRY RUN first. Check that
+`Headset (adb)` shows the Wi-Fi address and `App stream` shows a nonzero camera rate.
+A running stream does not itself prove YOLO detection or robot motion. The dashboard
+sets up `adb reverse` while connected.
+
+To reconnect after a dropped connection, run `adb connect <QUEST_WIFI_IP>:5555` and
+check `adb devices -l` again. The IP can change, and a Quest restart can disable TCP ADB;
+if reconnecting fails, use USB and repeat the setup. Legacy TCP ADB opens a debugging port
+on the local network; use it only on a trusted network. To return to USB-only debugging,
+connect USB and run `adb -s <USB_SERIAL> usb`, then `adb disconnect <QUEST_WIFI_IP>:5555`.
+
 ## Building
 
 `steelarm.sh` runs `build_repo.sh --if-changed` before the dashboard: it rebuilds `steelarm_calibration` and
